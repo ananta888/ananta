@@ -1,0 +1,545 @@
+{
+  "$schema": "./todo.track.schema.json",
+  "version": "1.0",
+  "created": "2026-12-03",
+  "updated_at": "2026-12-03",
+  "owner": "Peter Stuiber / Ananta",
+  "track": "versioned_agent_memory_dolt_beads_gastown",
+  "title": "Ananta Versioned Agent Memory – Dolt, Beads und Gas Town",
+  "status": "todo",
+  "priority": "P1",
+  "purpose": "Optionalen versionierten Agentenspeicher mit kontrollierten Branches und Merges evaluieren und bei nachgewiesenem Nutzen integrieren.",
+  "goal": "Reproduzierbare Multi-Agent-Proposals, evidenzgebundenes kollektives Lernen und sichere Wiederherstellung ohne Aufgabe der Hub-Autorität.",
+  "source_basis": [
+    "Statische Prüfung des main-Branches; keine Laufzeitmessung.",
+    "https://github.com/dolthub/dolt",
+    "https://github.com/dolthub/doltgresql",
+    "https://github.com/gastownhall/beads",
+    "https://github.com/gastownhall/gastown"
+  ],
+  "related_paths": [
+    "agent/DATABASE.md",
+    "agent/services/memory_storage_boundary.py",
+    "agent/services/memory_policy_gateway.py",
+    "agent/repositories/memory.py",
+    "agent/repositories/memory_snapshot.py",
+    "agent/services/worker_task_proposal_decision_service.py"
+  ],
+  "related_todos": [
+    "todos/todo.proposal-unification-multi-agent-consensus.json",
+    "todos/todo.graphiti-temporal-memory-adapter-evaluation.json",
+    "todos/todo.hindsight-memory-adapter-evaluation.json",
+    "todos/kritis/todo.zero-trust-agent-memory-and-hidden-state.json"
+  ],
+  "architecture_decisions": [
+    "PostgreSQL/SQLite bleiben Source of Truth für Tasks, Auth, Config, Policies und Audit.",
+    "Dolt ist optionaler Adapter hinter Hub-Policies, kein direkter Worker-Zugang.",
+    "Beads und Gas Town selektiv evaluieren, keine vollständige Übernahme.",
+    "Feature default-off; keine sensiblen Rohdaten in versionierte Historien."
+  ],
+  "status_scale": [
+    "todo",
+    "in_progress",
+    "partial",
+    "blocked",
+    "done"
+  ],
+  "priority_scale": [
+    "P0",
+    "P1",
+    "P2"
+  ],
+  "risk_scale": [
+    "low",
+    "medium",
+    "high",
+    "critical"
+  ],
+  "milestones": [
+    {
+      "id": "VAM-M0",
+      "title": "Bestand und Entscheidungskriterien",
+      "status": "todo",
+      "task_ids": [
+        "VAM-001",
+        "VAM-002",
+        "VAM-003"
+      ]
+    },
+    {
+      "id": "VAM-M1",
+      "title": "Sicherheitsvertrag und isolierter Adapter",
+      "status": "todo",
+      "task_ids": [
+        "VAM-004",
+        "VAM-005",
+        "VAM-006",
+        "VAM-007",
+        "VAM-008"
+      ]
+    },
+    {
+      "id": "VAM-M2",
+      "title": "Versioniertes Memory und Proposals",
+      "status": "todo",
+      "task_ids": [
+        "VAM-009",
+        "VAM-010",
+        "VAM-011",
+        "VAM-012",
+        "VAM-013",
+        "VAM-014"
+      ]
+    },
+    {
+      "id": "VAM-M3",
+      "title": "Beads- und Gas-Town-Konzepte",
+      "status": "todo",
+      "task_ids": [
+        "VAM-015",
+        "VAM-016",
+        "VAM-017",
+        "VAM-018"
+      ]
+    },
+    {
+      "id": "VAM-M4",
+      "title": "Produkt, Tests und Freigabe",
+      "status": "todo",
+      "task_ids": [
+        "VAM-019",
+        "VAM-020",
+        "VAM-021",
+        "VAM-022"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "VAM-001",
+      "milestone_id": "VAM-M0",
+      "title": "Bestandsaufnahme und Abgrenzung",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "medium",
+      "progress_percent": 0,
+      "depends_on": [],
+      "acceptance_criteria": [
+        "Aktuelle Runtime-Pfade von MemoryEntryRepository, MemoryStorageBoundary, MemoryPolicyGateway, SQLMemorySnapshotRepository und WorkerTaskProposalDecisionService mit Commit und Tests erfassen.",
+        "Graphiti-, Hindsight-, Zero-Trust- und Proposal-Todos auf gemeinsame Ports und Zuständigkeiten abgleichen; keine parallele Task Queue oder zweite autoritative Memory-Plattform schaffen."
+      ]
+    },
+    {
+      "id": "VAM-002",
+      "milestone_id": "VAM-M0",
+      "title": "Upstream und Lizenzprüfung",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-001"
+      ],
+      "acceptance_criteria": [
+        "Dolt, Doltgres, Beads und Gas Town auf gepinnte Releases, Lizenz, SBOM, Sicherheitsmeldungen, API-Kompatibilität und Betriebskosten prüfen.",
+        "Dolt als separaten MySQL-kompatiblen Dienst gegen native PostgreSQL-Versionierung und optional Doltgres evaluieren; Entscheidung als ADR dokumentieren."
+      ]
+    },
+    {
+      "id": "VAM-003",
+      "milestone_id": "VAM-M0",
+      "title": "Benchmark-Vertrag und Baseline",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-001"
+      ],
+      "acceptance_criteria": [
+        "Vor Implementierung repräsentative synthetische Memory-, Proposal-, Konflikt- und Recovery-Fälle sowie messbare Go/No-Go-Schwellen definieren.",
+        "Native Snapshot/Diff-Baseline für Latenz, RAM, CPU, Disk, Netzwerk und Wiederherstellung auf 1/5/20/50/200 Workern erfassen."
+      ]
+    },
+    {
+      "id": "VAM-004",
+      "milestone_id": "VAM-M1",
+      "title": "Threat Model und Datenklassifizierung",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "critical",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-001"
+      ],
+      "acceptance_criteria": [
+        "Branch ist keine Mandantengrenze; Isolation pro Tenant/Workspace durch getrennte Datenbanken und Credentials bzw. nachgewiesen gleichwertige Kontrolle erzwingen.",
+        "Keine Secrets, Tokens, personenbezogenen Rohdaten oder quarantänisierten Inhalte in versionierte Historien aufnehmen; historische Reads, Replikate, Backups, Logs und Remotes im Threat Model erfassen."
+      ]
+    },
+    {
+      "id": "VAM-005",
+      "milestone_id": "VAM-M1",
+      "title": "VersionedMemoryPort und Identitäten",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-001",
+        "VAM-004"
+      ],
+      "acceptance_criteria": [
+        "Kleine substituierbare Ports für Branch, Commit, Diff, Merge-Preview, historische Reads und Lifecycle definieren; vorhandene Memory-Verträge per DI wiederverwenden.",
+        "Tenant, Workspace, Goal, Task, Run, Actor, Policy-Digest, Basisrevision und Quellenreferenzen durch Hub binden; Worker können keine Branch-Namen oder Identitäten frei wählen."
+      ]
+    },
+    {
+      "id": "VAM-006",
+      "milestone_id": "VAM-M1",
+      "title": "Dolt als optionaler Dienst",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-002",
+        "VAM-005"
+      ],
+      "acceptance_criteria": [
+        "Gepinntes Container-Profil mit persistenten Volumes, Healthcheck, TLS soweit erforderlich, minimalen DB-Rechten, Ressourcenlimits und Migrationen bereitstellen.",
+        "Default deaktiviert; kein öffentlich erreichbarer SQL-Port und keine Worker-Credentials; SQLite/PostgreSQL bleiben unverändert autoritativ."
+      ]
+    },
+    {
+      "id": "VAM-007",
+      "milestone_id": "VAM-M1",
+      "title": "Autorisierung und Audit",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "critical",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-005",
+        "VAM-006"
+      ],
+      "acceptance_criteria": [
+        "Jede Operation einschließlich History, Diff, Merge, Export und Sync über MemoryPolicyGateway und MemoryStorageBoundary autorisieren und vor Mutation erneut prüfen.",
+        "Hub-Audit mit Actor, Run, Policy-Digest, Revisionen und Ergebnis unveränderlich nachvollziehbar halten; bei Policy-Ausfall fail closed."
+      ]
+    },
+    {
+      "id": "VAM-008",
+      "milestone_id": "VAM-M1",
+      "title": "Idempotenz und Cross-Store-Konsistenz",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-006",
+        "VAM-007"
+      ],
+      "acceptance_criteria": [
+        "Transaktionale Outbox im autoritativen Hub-Store mit idempotenten Operations-IDs, erwarteten Revisionen, Retry und Reconciliation implementieren.",
+        "Crash zwischen Dolt-Commit und Hub-Bestätigung, Duplikate und konkurrierende Updates testen; keine vorgetäuschte atomare Cross-DB-Transaktion."
+      ]
+    },
+    {
+      "id": "VAM-009",
+      "milestone_id": "VAM-M2",
+      "title": "Run- und Proposal-Branches",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-008"
+      ],
+      "acceptance_criteria": [
+        "Branch vom freigegebenen Basiscommit pro Run/Proposal erstellen; isolierte, begrenzte Lebensdauer und Hub-verwaltete Zuordnung.",
+        "Mehrere Agenten bearbeiten dieselbe Basis unabhängig; kein automatischer Write in den kanonischen Branch."
+      ]
+    },
+    {
+      "id": "VAM-010",
+      "milestone_id": "VAM-M2",
+      "title": "Commit und historische Abfragen",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-009"
+      ],
+      "acceptance_criteria": [
+        "Strukturierte Fakten, Entscheidungen, Evidenzreferenzen und Ableitungsmetadaten versionieren; Commit-Autor serverseitig setzen.",
+        "Historische Abfragen und Diffs beachten aktuelle Rechte, Widerruf, Ablauf und Quarantäne; keine Umgehung durch alte Revisionen."
+      ]
+    },
+    {
+      "id": "VAM-011",
+      "milestone_id": "VAM-M2",
+      "title": "Snapshot-Integration",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-010"
+      ],
+      "acceptance_criteria": [
+        "Bestehende immutable Before/After-Snapshots und Digest-Verträge erhalten; optionale Dolt-Commit-Referenz und verifizierte Manifestbindung ergänzen.",
+        "Native Snapshots bleiben bei deaktiviertem Modul funktionsgleich; keine stille Vermischung von Beobachtung und freigegebenem Wissen."
+      ]
+    },
+    {
+      "id": "VAM-012",
+      "milestone_id": "VAM-M2",
+      "title": "Semantische Konfliktprüfung",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-010"
+      ],
+      "acceptance_criteria": [
+        "Row-/Cell-Merge von semantischen Widersprüchen unterscheiden; konkurrierende Fakten, Löschungen, Quellen und Gültigkeit explizit prüfen.",
+        "Deterministische Konfliktregeln, evidenzbasierte Reviews und no_consensus/human_review ermöglichen; kein Last-Writer-Wins für fachliche Wahrheit."
+      ]
+    },
+    {
+      "id": "VAM-013",
+      "milestone_id": "VAM-M2",
+      "title": "Proposal-Review und Promotion",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "critical",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-011",
+        "VAM-012"
+      ],
+      "acceptance_criteria": [
+        "Bestehenden WorkerTaskProposalDecisionService und Unified-Proposal-Track anbinden; Merge-Preview an Proposal-Revision und Basisdigest binden.",
+        "Nur Hub-adoptierte, policy-konforme Erkenntnisse nach erneuter Freigabe und CAS-Prüfung in kanonischen Stand übernehmen; veraltete Freigaben ablehnen."
+      ]
+    },
+    {
+      "id": "VAM-014",
+      "milestone_id": "VAM-M2",
+      "title": "Revert und kontrollierte Löschung",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "critical",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-013"
+      ],
+      "acceptance_criteria": [
+        "Revert als neue geprüfte Revision behandeln; widerrufene Inhalte dürfen dadurch nicht wieder freigegeben werden.",
+        "Physische Löschung von Historien, Branches, Replikaten und Backups praktisch nachweisen oder betreffende Datenklasse ausschließen; Tombstones allein genügen nicht."
+      ]
+    },
+    {
+      "id": "VAM-015",
+      "milestone_id": "VAM-M3",
+      "title": "Beads-Adapter evaluieren",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-002",
+        "VAM-007"
+      ],
+      "acceptance_criteria": [
+        "bd ready, claim, dependency graph und JSON-Ausgabe mit vorhandener Task Engine vergleichen; optionaler read-only Import/Export-Prototyp.",
+        "Hub bleibt einzige Task-Autorität; keine direkte Worker-Claim- oder Dispatch-Umgehung, keine doppelte Source of Truth."
+      ]
+    },
+    {
+      "id": "VAM-016",
+      "milestone_id": "VAM-M3",
+      "title": "Persistente Übergaben und Kontextverdichtung",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-011",
+        "VAM-015"
+      ],
+      "acceptance_criteria": [
+        "Beads-artige strukturierte Handoffs mit Task-ID, Quellen, offenen Blockern, Tests und nächstem Schritt in bestehende Artefakte integrieren.",
+        "Verdichtung mit Quellenbindung, Tokenbudget und Qualitätsprüfung; keine Zusammenfassung als Ersatz für Originale oder versteckter Prompt-Injection-Kanal."
+      ]
+    },
+    {
+      "id": "VAM-017",
+      "milestone_id": "VAM-M3",
+      "title": "Gas-Town-Recovery und Watchdogs",
+      "status": "todo",
+      "priority": "P2",
+      "risk": "medium",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-008",
+        "VAM-015"
+      ],
+      "acceptance_criteria": [
+        "Session-Recovery, Checkpoints, Leases, Heartbeats und Eskalation gegen Ananta-Bestand vergleichen; nur nachgewiesene Lücken ergänzen.",
+        "Crash/Restart, stale Lease und doppelte Ausführung testen; keine separate Mayor- oder Refinery-Orchestrierung einführen."
+      ]
+    },
+    {
+      "id": "VAM-018",
+      "milestone_id": "VAM-M3",
+      "title": "Kontrollierte föderierte Synchronisation",
+      "status": "todo",
+      "priority": "P2",
+      "risk": "critical",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-014",
+        "VAM-017"
+      ],
+      "acceptance_criteria": [
+        "Opt-in Push/Pull zwischen autorisierten Hub-Instanzen über private Remotes mit Allowlist, Identitätsbindung, Integritätsprüfung und Quoten.",
+        "Remote-Änderungen zunächst quarantänisieren und validieren; Offline-Konflikte, Revocation, Löschung und Netzpartition testen; keine öffentliche Replikation als Default."
+      ]
+    },
+    {
+      "id": "VAM-019",
+      "milestone_id": "VAM-M4",
+      "title": "API, CLI und UI",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-013"
+      ],
+      "acceptance_criteria": [
+        "Hub-API/CLI für Branch-Liste, Revisionen, Diff, Review und autorisierten Revert mit vorhandenen RBAC-Gates bereitstellen.",
+        "UI zeigt Basis, Quelle, Konflikte, Freigabe, Status und deaktivierte Features klar an; keine direkte SQL-Konsole für Worker."
+      ]
+    },
+    {
+      "id": "VAM-020",
+      "milestone_id": "VAM-M4",
+      "title": "Adversarial- und Integrationstests",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "critical",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-014",
+        "VAM-016",
+        "VAM-019"
+      ],
+      "acceptance_criteria": [
+        "Cross-Tenant-Reads, manipulierte Branch-/Commit-IDs, historische Revocation, Quarantäne, Prompt-Injection, Merge-Races und Outbox-Crashs testen.",
+        "Default-off Regressionen auf SQLite/PostgreSQL sowie Dolt-Integration in isolierter CI nachweisen; Security-Failures blockieren Freigabe."
+      ]
+    },
+    {
+      "id": "VAM-021",
+      "milestone_id": "VAM-M4",
+      "title": "Lasttest und Vergleich",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-003",
+        "VAM-018",
+        "VAM-020"
+      ],
+      "acceptance_criteria": [
+        "Native Baseline gegen Dolt-Adapter auf identischen Workloads messen: p50/p95/p99, Speicherwachstum, Durchsatz, Recovery, Konfliktqualität und Kontextkosten.",
+        "Mindestnutzen und Ressourcenlimits aus Benchmark-Vertrag einhalten; Rohdaten, Konfigurationen und Reproduktionsskripte ablegen."
+      ]
+    },
+    {
+      "id": "VAM-022",
+      "milestone_id": "VAM-M4",
+      "title": "Rollout, Backup und Exit-Pfad",
+      "status": "todo",
+      "priority": "P0",
+      "risk": "high",
+      "progress_percent": 0,
+      "depends_on": [
+        "VAM-021"
+      ],
+      "acceptance_criteria": [
+        "Canary, Feature-Flag, Migration/Export, Restore-Drill, Quoten, Garbage-Collection und Monitoring dokumentieren; Abschaltung ohne Verlust autoritativer Hub-Daten testen.",
+        "ADR mit Go/No-Go anhand Sicherheits- und Benchmark-Gates; bei Nichtbestehen native Erweiterung bevorzugen und keine Pflichtabhängigkeit einführen."
+      ]
+    }
+  ],
+  "critical_path_tasks": [
+    "VAM-001",
+    "VAM-004",
+    "VAM-005",
+    "VAM-006",
+    "VAM-007",
+    "VAM-008",
+    "VAM-009",
+    "VAM-010",
+    "VAM-012",
+    "VAM-013",
+    "VAM-014",
+    "VAM-020",
+    "VAM-021",
+    "VAM-022"
+  ],
+  "tasks_status_summary": {
+    "total": 22,
+    "by_status": {
+      "todo": 22,
+      "in_progress": 0,
+      "partial": 0,
+      "blocked": 0,
+      "done": 0
+    },
+    "progress_percent_done": 0,
+    "by_priority": {
+      "P0": 10,
+      "P1": 10,
+      "P2": 2
+    },
+    "by_risk": {
+      "low": 0,
+      "medium": 6,
+      "high": 10,
+      "critical": 6
+    },
+    "critical_path": {
+      "total": 14,
+      "done": 0,
+      "remaining": 14
+    },
+    "milestones": {
+      "total": 5,
+      "todo": 5,
+      "in_progress": 0,
+      "partial": 0,
+      "blocked": 0,
+      "done": 0
+    }
+  },
+  "progress_summary": {
+    "state": "todo",
+    "todo_remaining": 22,
+    "in_progress": 0,
+    "partial": 0,
+    "blocked": 0,
+    "done": 0
+  },
+  "summary_notes": [
+    "Alle Tasks sind geplant, nicht implementiert.",
+    "Sicherheits- und Löschanforderungen sind harte Go/No-Go-Gates."
+  ]
+}
