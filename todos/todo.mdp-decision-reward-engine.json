@@ -1,0 +1,271 @@
+{
+  "$schema": "./todo.track.schema.json",
+  "version": 1,
+  "created": "2026-12-16",
+  "owner": "Ananta",
+  "track": "mdp-decision-reward-engine",
+  "purpose": "Verified task completion instead of self-assessed agent success; deterministic rewards, auditable decisions and safe offline policy optimization.",
+  "goal": "Integrate a Markov decision process into Hub/Worker agent orchestration without replacing existing security, dispatch or research-training controls.",
+  "status_scale": [
+    "todo",
+    "in_progress",
+    "partial",
+    "blocked",
+    "done"
+  ],
+  "priority_scale": [
+    "P0",
+    "P1",
+    "P2"
+  ],
+  "risk_scale": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "milestones": [
+    {
+      "id": "MDP-M1",
+      "title": "Contracts and deterministic evidence",
+      "status": "todo",
+      "task_ids": [
+        "MDP-001",
+        "MDP-002",
+        "MDP-003"
+      ]
+    },
+    {
+      "id": "MDP-M2",
+      "title": "Operational integration and replay",
+      "status": "todo",
+      "task_ids": [
+        "MDP-004",
+        "MDP-005"
+      ]
+    },
+    {
+      "id": "MDP-M3",
+      "title": "Evaluation and guarded optimization",
+      "status": "todo",
+      "task_ids": [
+        "MDP-006",
+        "MDP-007",
+        "MDP-008"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "MDP-001",
+      "title": "Existing decision/reward architecture audit",
+      "description": "Identify Hub/Worker decision points, existing research-training reward providers, policy gates and reusable contracts; document extension boundaries.",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "milestone_id": "MDP-M1",
+      "depends_on": [],
+      "acceptance_criteria": [
+        "Architecture map and compatibility matrix checked into documentation",
+        "Research training reward API is reused only when semantics and trust boundaries fit"
+      ]
+    },
+    {
+      "id": "MDP-002",
+      "title": "Versioned decision-state and action contracts",
+      "description": "Define finite/bounded observable state, eligible actions, transition IDs, decision context and missing evidence handling.",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "milestone_id": "MDP-M1",
+      "depends_on": [
+        "MDP-001"
+      ],
+      "acceptance_criteria": [
+        "JSON schemas and contract tests cover state/action/versioning",
+        "No secrets, raw credentials or cross-tenant fields in state"
+      ]
+    },
+    {
+      "id": "MDP-003",
+      "title": "Deterministic independent reward evaluator",
+      "description": "Compute reward from independently verified task completion, tests, regressions, false completion, budget costs and tool efficiency; weights configurable/versioned.",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "high",
+      "milestone_id": "MDP-M1",
+      "depends_on": [
+        "MDP-002"
+      ],
+      "acceptance_criteria": [
+        "Same signed evidence and policy yield exactly the same reward",
+        "Unverified agent self-reports cannot grant completion reward",
+        "Invalid or missing evidence is never treated as success"
+      ]
+    },
+    {
+      "id": "MDP-004",
+      "title": "Append-only trajectories and replay",
+      "description": "Persist sanitized state/action/next-state/evidence/reward/policy versions and provenance with tenant isolation and retention.",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "milestone_id": "MDP-M2",
+      "depends_on": [
+        "MDP-002",
+        "MDP-003"
+      ],
+      "acceptance_criteria": [
+        "Deterministic offline replay of decisions and scores",
+        "Idempotency, privacy redaction and authorization tests pass"
+      ]
+    },
+    {
+      "id": "MDP-005",
+      "title": "Rule-based policy baseline and guardrail integration",
+      "description": "Implement bounded routing for agents/models/tools, verify/retry/delegate/stop actions, budgets and safe fallback; policy cannot bypass Hub permissions.",
+      "status": "todo",
+      "priority": "P1",
+      "risk": "medium",
+      "milestone_id": "MDP-M2",
+      "depends_on": [
+        "MDP-002",
+        "MDP-003"
+      ],
+      "acceptance_criteria": [
+        "End-to-end integration passes existing dispatch and permission gates",
+        "No automatic premature completion on reports alone",
+        "Timeout, missing evidence and unavailable workers have safe fallbacks"
+      ]
+    },
+    {
+      "id": "MDP-006",
+      "title": "Offline policy evaluation and shadow mode",
+      "description": "Benchmark candidate contextual bandit/MDP policies against baseline using replay with propensity support where applicable; reject unsupported causal claims.",
+      "status": "todo",
+      "priority": "P2",
+      "risk": "medium",
+      "milestone_id": "MDP-M3",
+      "depends_on": [
+        "MDP-004",
+        "MDP-005"
+      ],
+      "acceptance_criteria": [
+        "Success rate, verified regressions, latency and cost per completed task compared on held-out tasks",
+        "Shadow mode has zero authority over production actions"
+      ]
+    },
+    {
+      "id": "MDP-007",
+      "title": "Controlled adaptive-policy rollout",
+      "description": "Introduce explicit operator opt-in, canary gating, rollback, reward-hacking detection, drift and quality monitors.",
+      "status": "todo",
+      "priority": "P2",
+      "risk": "high",
+      "milestone_id": "MDP-M3",
+      "depends_on": [
+        "MDP-006"
+      ],
+      "acceptance_criteria": [
+        "Policy upgrades gated by measurable non-regression and security checks",
+        "Kill switch and rollback verified in tests",
+        "Never self-modify policy/benchmarks/reward weights"
+      ]
+    },
+    {
+      "id": "MDP-008",
+      "title": "Multi-agent proposal and credit assignment",
+      "description": "Connect competing proposals, verification outcomes, shared task goals, agent attribution and cooperative MMDP evaluation.",
+      "status": "todo",
+      "priority": "P2",
+      "risk": "medium",
+      "milestone_id": "MDP-M3",
+      "depends_on": [
+        "MDP-004",
+        "MDP-006"
+      ],
+      "acceptance_criteria": [
+        "Attribution avoids rewarding duplicate calls or strategic withholding",
+        "Multi-agent replay is auditable and retains existing authorization boundaries"
+      ]
+    }
+  ],
+  "critical_path_tasks": [
+    "MDP-001",
+    "MDP-002",
+    "MDP-003",
+    "MDP-004",
+    "MDP-005",
+    "MDP-006",
+    "MDP-007"
+  ],
+  "tasks_status_summary": {
+    "total": 8,
+    "by_status": {
+      "todo": 8,
+      "in_progress": 0,
+      "partial": 0,
+      "blocked": 0,
+      "done": 0
+    },
+    "progress_percent_done": 0,
+    "by_priority": {
+      "P0": 0,
+      "P1": 5,
+      "P2": 3
+    },
+    "by_risk": {
+      "low": 0,
+      "medium": 6,
+      "high": 2
+    },
+    "critical_path": {
+      "total": 7,
+      "done": 0,
+      "remaining": 7
+    },
+    "milestones": {
+      "total": 3,
+      "todo": 3,
+      "in_progress": 0,
+      "blocked": 0,
+      "done": 0
+    }
+  },
+  "reward_policy_example": {
+    "version": "draft-v1",
+    "illustrative_only": true,
+    "weights": {
+      "verified_completion": 100,
+      "verified_tests_pass": 20,
+      "verified_bug_fix": 10,
+      "redundant_tool_call": -2,
+      "excessive_token_use": -5,
+      "failed_tests": -20,
+      "premature_abandonment": -50,
+      "introduced_regression": -100,
+      "false_completion_claim": -100
+    },
+    "discount_factor": 0.95,
+    "evaluator": "independent_evidence_only",
+    "constraints": [
+      "Rewards cannot override hard policy gates",
+      "No self-reported completion credit",
+      "Avoid penalizing justified diagnostic retries",
+      "Normalize budget metrics by task difficulty"
+    ],
+    "rollout": "rule_based_then_shadow_then_explicit_opt_in"
+  },
+  "integrations": [
+    "Hub/Worker orchestration",
+    "Decision Runner",
+    "Proposal engine",
+    "Tool loop",
+    "Model routing",
+    "Benchmark/quality gates",
+    "CodeCompass"
+  ],
+  "summary_notes": [
+    "Existing worker/training/research/reward.py and rl_engine.py are research-training components; audit before sharing implementations.",
+    "No training or production policy changes are authorized by this todo."
+  ]
+}
