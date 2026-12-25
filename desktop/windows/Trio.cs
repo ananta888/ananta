@@ -422,6 +422,7 @@ partial class Trio
                     hidden = false;
                 });
             Add(menu, "Meldungen an / aus", () => quiet = !quiet);
+            DiagnosticsMenu(menu);
             Add(menu, "Beenden",
                 () =>
                 {

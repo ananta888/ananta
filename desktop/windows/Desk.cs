@@ -135,7 +135,7 @@ partial class Trio
                         using (var smaller = new D.Bitmap(bmp, upload)) smaller.Save(buffer, D.Imaging.ImageFormat.Png);
                     var png = "data:image/png;base64," + Convert.ToBase64String(buffer.ToArray());
                     if (send)
-                        target.SendCapture(png);
+                        target.SendCapture(png, bmp);
                     else
                         target.Scan(rect, png);
                 }
@@ -151,7 +151,8 @@ partial class Trio
         };
         t.Start();
     }
-    static string Call(string op, int id, object body, List<Pet.Word> layout = null)
+    static string Call(string op, int id, object body, List<Pet.Word> layout = null,
+                       Dictionary<string, object> diagnostics = null)
     {
         var psi = new ProcessStartInfo("wsl.exe",
                                        "-d Ubuntu --cd ~ --exec python3 .local/state/ananta/trio/bridge.py") {
@@ -172,6 +173,10 @@ partial class Trio
             var result = Json().Deserialize<Dictionary<string, object>>(output.Result);
             if (result == null || !result.ContainsKey("value"))
                 throw new IOException();
+            if (diagnostics != null)
+                foreach (var key in new[] { "attempts", "words", "truncated" })
+                    if (result.ContainsKey(key))
+                        diagnostics[key] = result[key];
             if (layout != null && result.ContainsKey("words"))
                 layout.AddRange(Json().ConvertToType<List<Pet.Word>>(result["words"]));
             return Convert.ToString(result["value"]) +
@@ -592,6 +597,8 @@ partial class Trio
             vision =
                 new CheckBox { Content = "Beim Lesen zusätzlich Vision Decision nutzen", Margin = new Thickness(5) };
             config.Children.Add(vision);
+            config.Children.Add(Chip("Diagnoseordner öffnen", OpenDiagnostics,
+                                     "Lokale Originalbilder und OCR-Ergebnisse · Schalter im Tray"));
             config.Children.Add(Label("Strg+Alt+L liest einmalig den markierten Bereich per Tesseract im lokalen " +
                                       "Ubuntu-Hub. Strg+Alt+X beendet das Folgen. Vision ordnet den Bildtyp ein. " +
                                       "Strg+Alt+S sendet den Ausschnitt direkt an Vision und OCR und bespricht das " +

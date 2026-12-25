@@ -169,11 +169,14 @@ partial class Trio
                 return "ohne Vision-Zuordnung";
             }
         }
-        async Task SendPicture(string image, bool fromScreen)
+        async Task SendPicture(string image, bool fromScreen, System.Drawing.Bitmap original = null,
+                               bool synthetic = false)
         {
             if (working)
                 return;
             working = true;
+            var report =
+                synthetic ? null : CaptureReport.Begin(id, image, fromScreen, original, preview.Source as BitmapSource);
             var message = draft.Text.Trim();
             var lang = new[] { "deu+eng", "deu", "eng" }[language.SelectedIndex];
             var style = new[] { "normal", "brief", "deep" }[detail.SelectedIndex];
@@ -187,13 +190,17 @@ partial class Trio
                 bool ocrFailed = false;
                 try
                 {
-                    text = Limit(await Task.Run(() => Call("ocr", id, new { image = image, language = lang })), 4000);
+                    text = Limit(await Task.Run(() => Call("ocr", id, new { image = image, language = lang }, null,
+                                                           report == null ? null : report.Ocr)),
+                                 4000);
                 }
                 catch
                 {
                     ocrFailed = true;
                 }
                 var surface = await scene;
+                if (report != null)
+                    report.Complete(lang, text, surface, ocrFailed, fromScreen);
                 string description = Describe(surface);
                 if (text.Length == 0)
                     description += ocrFailed ? " · OCR fehlt" : " · kein Text";
@@ -219,6 +226,8 @@ partial class Trio
             finally
             {
                 working = false;
+                if (report != null)
+                    note.Text += report.Failed ? " · Speichern fehlgeschlagen" : " · lokal gespeichert";
             }
         }
         public async Task<int> TestPictureChat()
@@ -237,13 +246,13 @@ partial class Trio
             }
             language.SelectedIndex = 0;
             detail.SelectedIndex = 1;
-            await SendPicture(png, true);
+            await SendPicture(png, true, null, true);
             if (history.Count != 2 || !log.Text.Contains("Zielordner") || !log.Text.Contains("?"))
                 return 7;
             if (log.Text.Contains("ohne Vision-Zuordnung"))
                 return 8;
             draft.Text = "Wie kann ich diesen Fehler beheben?";
-            await SendPicture(png, true);
+            await SendPicture(png, true, null, true);
             return history.Count == 4 && draft.Text.Length == 0 ? 0 : 9;
         }
         public void CheckPicture()
@@ -258,10 +267,10 @@ partial class Trio
                 WithImage(new string('a', 4000), "Text", new string('b', 4000)).Length > 4000)
                 throw new Exception("Picture context");
         }
-        public async void SendCapture(string image)
+        public async void SendCapture(string image, System.Drawing.Bitmap original)
         {
             Quick(false, true);
-            await SendPicture(image, true);
+            await SendPicture(image, true, original);
         }
         void Remember(string context, string shown, string reply, string message)
         {

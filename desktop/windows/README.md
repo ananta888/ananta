@@ -42,6 +42,18 @@ Beim Folgen zeigt eine farbige Schwanzverlängerung auf den Mauszeiger. Erst nac
 
 Die Empfehlung beruht auf OCR-Positionen und Beschriftungen. Das Trio kann normalen Text mit einer Schaltfläche verwechseln und erkennt reine Symbole auf diesem Weg nicht. Die Markierung lässt Mausklicks durch und führt selbst keinen Klick aus.
 
+## Lokale Bilddiagnose für die Entwicklung
+
+Im Menü neben der Windows-Uhr schaltet **Gesendete Bilder lokal speichern** die Diagnose für alle drei Figuren ein oder aus. Bei einer neuen Installation ist sie aus. **Diagnoseordner öffnen** ist im selben Menü und in der Konfiguration verfügbar.
+
+Während der Diagnose legt die App für jede explizite Bildsendung unter `%LOCALAPPDATA%\AnantaTrio\Diagnose` einen Ordner mit Zeitstempel und Figur an. Das gilt auch bei fehlgeschlagenen Sendeversuchen. Markieren, Lesen und bloßes Einfügen erzeugen keinen Eintrag.
+
+- **Original.png** enthält den vollständigen Bildausschnitt oder die eingefügten Bildpixel in Originalgröße.
+- **Verarbeitung.png** enthält die Eingabe für den Hub nach der Größenanpassung.
+- **Ergebnis.json** enthält die Vision-Kategorie, den bereinigten OCR-Text und die Erkennungsversuche mit Wortkonfidenzen. Der Chatverlauf wird nicht in die Diagnosedateien geschrieben.
+
+Die Dateien enthalten möglicherweise vertrauliche Informationen. Sie liegen unverschlüsselt im Windows-Benutzerprofil, bis du sie löschst. Das Abschalten beendet nur zukünftige Aufzeichnungen. Es gibt keinen automatischen Upload des Diagnoseordners.
+
 ## Datenfluss und Grenzen
 
 „Lesen“ und „Ausschnitt senden“ nehmen jeweils nur den markierten Bereich auf. Die App blendet ihre Fenster aus und übergibt den Ausschnitt im Speicher an die WSL-Brücke. Tesseract im lokalen Hub liest den Text. Optional klassifiziert [Vision Decision](../../docs/vision-decision-llamacpp.md) den Ausschnitt als Text, Code, Tabelle, Dialog, Fehlermeldung oder Sonstiges. Das erfordert einen freigegebenen Dienst und bei gesetzter Schema-Liste den Task screen-region-v1. Das Ergebnis ist ein Hinweis ohne Ausführungsrechte. Bei deaktiviertem Dienst bleibt OCR nutzbar.

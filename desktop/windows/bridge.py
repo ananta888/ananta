@@ -67,7 +67,12 @@ def call():
                 return {"value": field.get("value")}
             return {"value": ""}
         if req["op"] == "ocr":
-            return {"value": data["text"], "truncated": data["truncated"], "words": data.get("words", [])}
+            return {
+                "value": data["text"],
+                "truncated": data["truncated"],
+                "words": data.get("words", []),
+                "attempts": data.get("attempts", []),
+            }
         return {"value": data["reply"]}
 
 

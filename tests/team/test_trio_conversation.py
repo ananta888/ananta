@@ -94,7 +94,8 @@ def test_word_coordinates_and_confidence():
     data = routes._ocr_layout(
         b"5\t1\t1\t1\t1\t1\t40\t80\t120\t40\t98.7\tSave\n5\t1\t1\t1\t2\t1\t4\t6\t20\t50\t35\tOther", 2
     )
-    assert data["text"] == "Save\nOther"
+    assert data["text"] == "Save"
+    assert data["raw"][-1]["confidence"] == 35
     assert data["words"] == [{"label": "Save", "line": 1, "x": 50, "y": 50}]
 
 
@@ -137,3 +138,21 @@ def test_invalid_screen(conversation, screen):
     send, model = conversation
     assert send({"screen": screen}).status_code == 400
     model.assert_not_called()
+
+
+def test_noisy_excerpt_does_not_get_quoted_or_passed_to_chat(conversation):
+    send, model = conversation
+    noise = "oo === XY rr zz oo SS mm aa - BBB CC XY zz oo TESTNOISE rt rr tt ee"
+    screen = {"surface": "text", "text": noise}
+    reply = send({"screen": screen}).json["data"]["reply"]
+    assert "nicht sicher lesen" in reply and "TESTNOISE" not in reply
+    send({"message": "Was ist hier los?", "screen": screen})
+    assert "TESTNOISE" not in model.call_args.kwargs["prompt"]
+
+
+def test_confident_noise_is_not_a_click_target():
+    tsv = "\n".join(
+        f"5\t1\t1\t1\t1\t{i}\t10\t20\t30\t40\t99\t{t}" for i, t in enumerate("yy rz ee zz II mm oo SS aa uv vv".split())
+    )
+    result = routes._ocr_layout(tsv.encode(), 1)
+    assert not result["text"] and not result["words"] and result["raw"]
