@@ -10,6 +10,18 @@ Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält a
 - Unter **Konfiguration** speicherst du Breite (100–1600), Höhe (40–1000), OCR-Sprache, Antwortlänge und Vision je Figur. Die Werte liegen unter %LOCALAPPDATA%\AnantaTrio. Die Auswahl bleibt auf dem Monitor unter dem Mauszeiger.
 - In **Analyse** kannst du den erkannten Text prüfen, bearbeiten und analysieren oder in einen Chatentwurf übernehmen. Strg+Enter sendet. Der Chat verwendet bis zu vier vorherige Frage-Antwort-Paare pro Figur. „Leeren“ löscht die jeweilige Ansicht im Arbeitsspeicher.
 
+## Freie Auswahl mit der rechten Maustaste
+
+Aktiviere **Maus folgen**. Halte auf dem Bildschirm die rechte Maustaste gedrückt und ziehe diagonal über den gewünschten Bereich. Während des Ziehens zeigt der Rahmen seine Größe in Pixeln. Nach dem Loslassen bleibt er stehen. Du kannst direkt wieder rechts ziehen, um ihn zu ersetzen.
+
+- **Senden** nimmt den markierten Bereich auf und bespricht ihn im Chat mit Vision Decision und OCR.
+- **Lesen** öffnet die Analyse zur Prüfung.
+- **Neu** oder **Esc** verwirft den Rahmen. Die Schlange folgt wieder mit ihrer gespeicherten Größe. Esc funktioniert auch während des Ziehens, sofern Windows die Taste freigibt.
+
+Beim Loslassen wird noch kein Bild aufgenommen. Der Inhalt wird erst beim Senden oder Lesen erfasst. Die Auswahl ist auf den Monitor des Startpunkts begrenzt. Die Mindestgröße beträgt 12 × 12 Pixel. Große Bilder werden proportional auf höchstens 1600 × 1000 Pixel verkleinert. Die Klickvorschläge werden wieder auf die tatsächlichen Bildschirmkoordinaten umgerechnet.
+
+Im Folgemodus ersetzt diese Geste das übliche Ziehen mit der rechten Maustaste. Ein kurzer Rechtsklick wird beim Loslassen an dasselbe Fenster weitergegeben. Für Programme mit eigenen Rechtsziehgesten kannst du das Folgen über **Strg+Alt+X** beenden.
+
 ## Ausschnitt im Chat besprechen
 
 1. Wähle eine Schlange und aktiviere **Maus folgen**. Optional kannst du zuerst eine Frage in das Chatfeld schreiben und dort stehen lassen.

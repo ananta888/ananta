@@ -438,6 +438,13 @@ partial class Trio
                 timer.Tick += (o, e) =>
                 {
                     var now = DateTime.Now;
+                    if (Selecting)
+                    {
+                        DrawSelection();
+                        return;
+                    }
+                    if (selection == SelectionState.Press)
+                        return;
                     var m = F.Cursor.Position;
                     foreach (var p in pets)
                         p.Tick(now, m);

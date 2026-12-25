@@ -70,6 +70,11 @@ partial class Trio
         if (msg == 0x312)
         {
             handled = true;
+            if (key.ToInt32() == 85)
+            {
+                CancelSelection();
+                return IntPtr.Zero;
+            }
             if (key.ToInt32() == 84)
                 ReadArea(true);
             else if (key.ToInt32() == 83 && following != null)
@@ -86,6 +91,7 @@ partial class Trio
         ClearTail();
         if (following == null)
             return;
+        ResetSelection();
         DisableShortcut();
         following = null;
         UnregisterHotKey(Handle(bar), 83);
@@ -101,10 +107,13 @@ partial class Trio
     }
     static void ReadArea(bool send)
     {
-        if (following == null || reading)
+        if (following == null || reading || selection == SelectionState.Press || selection == SelectionState.Drag ||
+            selection == SelectionState.Cancelled)
             return;
         var target = following;
         var rect = area;
+        if (selection == SelectionState.Ready)
+            target.FocusArea(rect);
         Stop();
         reading = true;
         foreach (var p in pets)
@@ -119,7 +128,11 @@ partial class Trio
                     var g = D.Graphics.FromImage(bmp)) using (var buffer = new MemoryStream())
                 {
                     g.CopyFromScreen(rect.Location, D.Point.Empty, rect.Size);
-                    bmp.Save(buffer, D.Imaging.ImageFormat.Png);
+                    var upload = UploadSize(rect.Size);
+                    if (upload == rect.Size)
+                        bmp.Save(buffer, D.Imaging.ImageFormat.Png);
+                    else
+                        using (var smaller = new D.Bitmap(bmp, upload)) smaller.Save(buffer, D.Imaging.ImageFormat.Png);
                     var png = "data:image/png;base64," + Convert.ToBase64String(buffer.ToArray());
                     if (send)
                         target.SendCapture(png);
@@ -220,6 +233,7 @@ partial class Trio
     }
     static void SelfTest()
     {
+        TestSelection();
         var rect = Crop(new D.Rectangle(-1920, 0, 1920, 1080), new D.Point(-1, 5), 640, 320);
         var list = new List<Pet.Word> { new Pet.Word { label = "Weiter", x = 85, y = 42, line = 1 },
                                         new Pet.Word { label = "Speichern", x = 490, y = 81, line = 2 },
@@ -298,6 +312,10 @@ partial class Trio
             if (tab == 0)
                 draft.Focus();
         }
+        public void FocusArea(D.Rectangle rect)
+        {
+            aim = new D.Point(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
+        }
         void Track(D.Point point)
         {
             var b = F.Screen.FromPoint(point).Bounds;
@@ -358,7 +376,7 @@ partial class Trio
                                    Content = new Border { BorderBrush = Brushes.MediumSpringGreen,
                                                           BorderThickness = new Thickness(2) } };
             var row = Row();
-            row.Children.Add(Label(names[id] + "  ·  " + w + " × " + h));
+            row.Children.Add(Label(names[id] + " · Rechts ziehen"));
             var chatButton = Btn("Chat · Strg+Alt+C", () => Quick(false));
             row.Children.Add(chatButton);
             var capture = Btn("Lesen  ·  Strg+Alt+L", ReadArea);
@@ -690,6 +708,13 @@ partial class Trio
                 {
                     var layout = new List<Word>();
                     source.Text = await Task.Run(() => Call("ocr", id, new { image = image, language = lang }, layout));
+                    var upload = UploadSize(rect.Size);
+                    if (upload != rect.Size)
+                        foreach (var word in layout)
+                        {
+                            word.x = (int)Math.Round(word.x * (double)rect.Width / upload.Width);
+                            word.y = (int)Math.Round(word.y * (double)rect.Height / upload.Height);
+                        }
                     words = layout;
                     note.Text = source.Text.Length > 0 ? "Text vor dem Senden prüfen." : "Kein Text erkannt.";
                 }

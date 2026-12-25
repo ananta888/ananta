@@ -11,7 +11,7 @@ using D = System.Drawing;
 
 partial class Trio
 {
-    // Active only while following. No pointer data is read, recorded or forwarded to the hub.
+    // Active only while following. Drag coordinates stay local and transient.
     delegate IntPtr MouseProc(int code, IntPtr msg, IntPtr data);
     static readonly MouseProc shortcut = FollowShortcut;
     static IntPtr shortcutHandle;
@@ -28,6 +28,8 @@ partial class Trio
     {
         if (code >= 0 && following != null && !closing)
         {
+            if (RightGesture(msg.ToInt32(), data))
+                return new IntPtr(1);
             if (msg.ToInt32() == 0x204 && F.Control.ModifierKeys == F.Keys.Control)
             {
                 inShortcut = true;
