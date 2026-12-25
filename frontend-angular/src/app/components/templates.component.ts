@@ -5,13 +5,14 @@ import { finalize } from 'rxjs';
 import { AgentDirectoryService } from '../services/agent-directory.service';
 import { NotificationService } from '../services/notification.service';
 import { UserAuthService } from '../services/user-auth.service';
+import { TrioPortraitComponent } from './trio-portrait.component';
 import { UiSkeletonComponent } from './ui-skeleton.component';
 import { AdminFacade } from '../features/admin/admin.facade';
 
 @Component({
   standalone: true,
   selector: 'app-templates',
-  imports: [FormsModule, UiSkeletonComponent],
+  imports: [TrioPortraitComponent, FormsModule, UiSkeletonComponent],
   template: `
     <div class="row flex-between">
       <h2>Templates (Hub)</h2>
@@ -142,7 +143,7 @@ import { AdminFacade } from '../features/admin/admin.facade';
         @for (t of items; track t) {
           <div class="card">
             <div class="row space-between">
-              <strong>{{ t.name }}</strong>
+              <app-trio-portrait [name]="t.name"></app-trio-portrait> <strong>{{ t.name }}</strong>
               <div class="row">
                 <button (click)="edit(t)" class="button-outline btn-sm-action" [disabled]="!isAdmin">Edit</button>
                 <button (click)="del(t.id)" class="danger btn-sm-action" [disabled]="!isAdmin">Loeschen</button>

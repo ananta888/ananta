@@ -7,6 +7,7 @@ from tests.support import admin_login_token as _login_admin
 # The catalog had grown by eleven entries while this list stayed at ten, so
 # the test was asserting against a catalog that no longer exists.
 EXPECTED_ARTIFACT_COUNTS = {
+    "Ananta-Trio": 3,
     "Architecture-Governance": 3,
     "Code-Repair": 4,
     "Enterprise-Product-Delivery-Scrum": 3,

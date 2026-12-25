@@ -62,7 +62,7 @@
               @for (blueprint of catalogBlueprintCards(); track blueprint.id) {
                 <button type="button" class="teams-blueprint-card" [class.selected]="selectedBlueprintId === blueprint.id" (click)="selectBlueprintFromCatalog(blueprint)">
                   <div class="row flex-between">
-                    <strong>{{ blueprint.name }}</strong>
+                    <app-trio-portrait [name]="blueprint.name"></app-trio-portrait> <strong>{{ blueprint.name }}</strong>
                     @if (blueprint.is_standard_blueprint || blueprint.is_seed) {
                       <span class="teams-pill teams-pill-seed">Standard</span>
                     }
@@ -609,7 +609,7 @@
                   <div class="card">
                     <div class="row flex-between">
                       <div>
-                        <strong>{{ role.name }}</strong>
+                        <app-trio-portrait [name]="role.name"></app-trio-portrait> <strong>{{ role.name }}</strong>
                         <div class="muted">{{ role.description }}</div>
                       </div>
                       <button class="danger btn-sm-action" (click)="deleteRole(role.id)" [disabled]="!isAdmin">Loeschen</button>

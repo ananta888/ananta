@@ -1,0 +1,104 @@
+{
+  "schema": "organization_workflow_catalog.v1",
+  "version": 1,
+  "workflow_definitions": [
+    {
+      "key": "ananta_trio_workflow",
+      "version": 1,
+      "mode": "strict_gated",
+      "default_failure_policy": "block",
+      "steps": [
+        {
+          "step_id": "trio_infinity",
+          "title": "Infinity – Entdeckerin",
+          "task_kind": "planning",
+          "owner_role_ref": "trio_infinity@1",
+          "target_team_selector": {
+            "team_blueprint_ref": "ananta_trio@1",
+            "cardinality": 1,
+            "routing": "single"
+          },
+          "depends_on": [],
+          "inputs": [
+            "decision_question",
+            "assignment_allowlist"
+          ],
+          "outputs": [
+            "source_matrix",
+            "uncertainty_report"
+          ],
+          "gate": {
+            "required": false,
+            "acceptance_checks": [],
+            "approval_role_ref": null,
+            "independent_principal_required": false
+          },
+          "failure_policy": "block"
+        },
+        {
+          "step_id": "trio_ananta",
+          "title": "Ananta – Koordinatorin",
+          "task_kind": "planning",
+          "owner_role_ref": "trio_ananta@1",
+          "target_team_selector": {
+            "team_blueprint_ref": "ananta_trio@1",
+            "cardinality": 1,
+            "routing": "single"
+          },
+          "depends_on": [
+            "trio_infinity"
+          ],
+          "inputs": [
+            "source_matrix",
+            "uncertainty_report"
+          ],
+          "outputs": [
+            "research_plan",
+            "decision_brief"
+          ],
+          "gate": {
+            "required": false,
+            "acceptance_checks": [],
+            "approval_role_ref": null,
+            "independent_principal_required": false
+          },
+          "failure_policy": "block"
+        },
+        {
+          "step_id": "trio_luna",
+          "title": "Luna – Prüferin",
+          "task_kind": "gate_review",
+          "owner_role_ref": "trio_luna@1",
+          "target_team_selector": {
+            "team_blueprint_ref": "ananta_trio@1",
+            "cardinality": 1,
+            "routing": "single"
+          },
+          "depends_on": [
+            "trio_ananta"
+          ],
+          "inputs": [
+            "source_matrix",
+            "uncertainty_report",
+            "research_plan",
+            "decision_brief"
+          ],
+          "outputs": [
+            "research_review_decision",
+            "evidence_gap_report"
+          ],
+          "gate": {
+            "required": true,
+            "acceptance_checks": [
+              "source_traceability",
+              "independent_research_review"
+            ],
+            "approval_role_ref": "trio_luna@1",
+            "independent_principal_required": true
+          },
+          "failure_policy": "block"
+        }
+      ]
+    }
+  ]
+}

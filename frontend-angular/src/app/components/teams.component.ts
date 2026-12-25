@@ -5,6 +5,7 @@ import { finalize } from 'rxjs';
 import { AgentDirectoryService } from '../services/agent-directory.service';
 import { NotificationService } from '../services/notification.service';
 import { UserAuthService } from '../services/user-auth.service';
+import { TrioPortraitComponent } from './trio-portrait.component';
 import { UiSkeletonComponent } from './ui-skeleton.component';
 import { AdminFacade } from '../features/admin/admin.facade';
 import { recommendBlueprint } from '../shared/blueprint-recommendation';
@@ -40,7 +41,7 @@ type GuidedSetupForm = {
 @Component({
   standalone: true,
   selector: 'app-teams',
-  imports: [FormsModule, UiSkeletonComponent, CognitiveStyleSummaryComponent],
+  imports: [TrioPortraitComponent, FormsModule, UiSkeletonComponent, CognitiveStyleSummaryComponent],
   templateUrl: './teams.component.html',
 })
 export class TeamsComponent implements OnInit {
