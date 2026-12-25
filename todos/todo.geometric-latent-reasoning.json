@@ -1,0 +1,885 @@
+{
+  "$schema": "./todo.schema.json",
+  "version": 1,
+  "id": "ananta-geometric-latent-reasoning",
+  "title": "Geometric Latent Reasoning: schnellere lokale LLM-Inferenz, Training und Integration",
+  "type": "research-feature",
+  "status": "todo",
+  "priority": "high",
+  "created": "2026-12-25",
+  "updated": "2026-12-25",
+  "project": "ananta888/ananta",
+  "review_basis": {
+    "reviewed_commit_range": "GitHub main am 2026-12-25; AGENTS.md, CONTRIBUTING.md, todos/todo.schema.json, bestehender NCM-Todo, docs/planning-pipeline.md, docs/architecture/planning-track-contract.md und gezielte Code-Suche nach Model Catalog, Integration Registry und GPU-Admission. Offizielle GLR-Projektseite/Code, A*-Thought-V2-Paper und TGR-Publikation geprüft.",
+    "review_goal": "Reproduzierbar prüfen, ob latente geometrische Reasoning-Schritte die End-to-End-Inferenz bei vergleichbarer Ergebnisqualität deutlich beschleunigen; optional native lokale Runner- und Hub-Worker-Integration."
+  },
+  "summary": "GLR lernt kontinuierliche Verschiebungen im Token-Embedding-Raum über einen kleinen Transition-Head. Ein Modell führt zuerst K latente Backbone-Schritte aus und generiert danach normale Texttokens. Es braucht speziell trainierte Gewichte und Decoder-Unterstützung; weniger generierte Texttokens allein belegen keine schnellere Inferenz. Die wichtigste Hypothese ist ein deutlicher End-to-End-Latenzgewinn bei mindestens vergleichbarer Qualität auf lokaler Hardware.",
+  "sources": [
+    {
+      "url": "https://arxiv.org/abs/2606.02248",
+      "kind": "paper",
+      "method": "GLR"
+    },
+    {
+      "url": "https://glr-llm.github.io/",
+      "kind": "project_page",
+      "method": "GLR"
+    },
+    {
+      "url": "https://github.com/idiap/GLR",
+      "kind": "upstream_code",
+      "method": "GLR"
+    },
+    {
+      "url": "https://arxiv.org/abs/2609.07821",
+      "kind": "paper",
+      "method": "A*-Thought-V2"
+    },
+    {
+      "url": "https://github.com/AI9Stars/AStar-Thought",
+      "kind": "paper_linked_code",
+      "method": "A*-Thought-V2",
+      "note": "V2-Implementierung, Branch/Version und Gewichte noch konkret verifizieren."
+    },
+    {
+      "url": "https://arxiv.org/abs/2601.18832",
+      "kind": "paper",
+      "method": "TGR"
+    },
+    {
+      "url": "https://proceedings.mlr.press/v306/zhuang26a.html",
+      "kind": "conference_proceedings",
+      "method": "TGR"
+    },
+    {
+      "url": "https://github.com/ananta888/ananta/blob/main/AGENTS.md",
+      "kind": "architecture_contract"
+    },
+    {
+      "url": "https://github.com/ananta888/ananta/blob/main/docs/architecture/planning-track-contract.md",
+      "kind": "planning_contract"
+    },
+    {
+      "url": "https://github.com/ananta888/ananta/blob/main/todos/todo.next-concept-modeling-ncm.json",
+      "kind": "related_research"
+    },
+    {
+      "url": "https://github.com/ananta888/llama.cpp-vision-decision",
+      "kind": "candidate_runtime",
+      "note": "Kompatibilität noch nicht geprüft."
+    }
+  ],
+  "published_reference_results": {
+    "status": "external_reported_not_locally_reproduced",
+    "glr": {
+      "reference_model": "Qwen3-1.7B",
+      "hardware": "One NVIDIA H100 80 GB",
+      "runtime": "Hugging Face Transformers 4.57.1, PyTorch 2.8, BF16, FlashAttention-2, KV cache, greedy, batch=1",
+      "comparison": "matched CoT-SFT vs GLR-10; prefill through last step; full test sets, including latent steps",
+      "math500": {
+        "baseline_median_s": 45.715,
+        "glr_median_s": 8.64,
+        "median_speedup": 5.29,
+        "ci95": [
+          4.81,
+          5.78
+        ],
+        "baseline_p95_s": 84.308,
+        "glr_p95_s": 65.033,
+        "step_cap": 4096
+      },
+      "svamp": {
+        "baseline_median_s": 10.277,
+        "glr_median_s": 2.236,
+        "median_speedup": 4.6,
+        "step_cap": 2048
+      },
+      "limitations": "Mathematische Benchmarks, insbesondere enge Budgets; bei größeren Budgets kann CoT-SFT qualitativ überlegen sein. Full-Finetuning bis 8B auf H100. Keine belegte Übertragbarkeit auf eGPU, Coder, Tool-Calling, GGUF, lange Kontexte oder andere Backbones.",
+      "source": "https://glr-llm.github.io/"
+    },
+    "a_star_thought_v2": {
+      "claim": "Autoren berichten bis etwa halbierte Antwortlänge und 2,29× Accuracy per Computation Unit auf Qwen3.5-9B/Qwen3.6-27B; nicht gleichbedeutend mit gemessenem Wall-Clock-Speedup.",
+      "source": "https://arxiv.org/abs/2609.07821"
+    },
+    "tgr": {
+      "claim": "Autoren berichten bis zu 13 Punkte Pass@k-AUC-Gewinn und etwa 1,1–1,3× Overhead für Qwen3-8B; primär Qualitäts-/Suchansatz, keine garantierte Inferenzbeschleunigung.",
+      "source": "https://proceedings.mlr.press/v306/zhuang26a.html"
+    }
+  },
+  "hardware_target": {
+    "gpu": "NVIDIA RTX 5060 Ti 16 GB VRAM (lokale eGPU)",
+    "first_models": [
+      "Qwen3-0.6B",
+      "Qwen3-1.7B"
+    ],
+    "later_candidates": [
+      "Qwen3-4B",
+      "Qwen3-8B",
+      "Qwen3.5-9B",
+      "Qwen3.6-27B",
+      "compatible coding/MoE models only after review"
+    ],
+    "constraints": [
+      "Docker-first; real hardware acceptance required",
+      "No implicit GPU oversubscription or interruption of other priority workloads",
+      "Scale only after measured feasibility and pre-authorized budgets"
+    ]
+  },
+  "proposed_acceptance_gates": {
+    "note": "Initiale, noch zu bestätigende technische Zielwerte; vor Benchmark-Lauf fixieren, nicht nach Ergebnissen ändern. Keine zugesicherte Leistung.",
+    "evaluation_population": "Gepaarte Aufgaben und alle Fehler/Timeouts als Misserfolge; statistische Unsicherheit explizit.",
+    "math_speed": {
+      "p50_end_to_end_speedup_min": 2,
+      "p95_latency_ratio_max": 1,
+      "accuracy_noninferiority_margin_percentage_points": 2,
+      "paired_ci95_speedup_lower_bound_min": 1
+    },
+    "coding_speed": {
+      "p50_end_to_end_speedup_min": 1.5,
+      "p95_latency_ratio_max": 1,
+      "pass_at_1_noninferiority_margin_percentage_points": 2
+    },
+    "memory": {
+      "peak_vram_max_gib": 15,
+      "minimum_free_vram_gib": 1,
+      "ooms_in_acceptance_runs": 0,
+      "note": "Lower ceiling applies if measured other reservations require it."
+    },
+    "quality": "Vorab registrierte Noninferiority-Auswertung mit gepaartem 95%-CI (untere Grenze nicht unter -2 Prozentpunkten); bei zu kleiner Stichprobe kein produktiver Go. Keine zusätzlichen kritischen Tool-/Policy-/JSON- oder Regressionstestfehler.",
+    "release": "No-Go bzw. Experiment-only bei fehlender echter Zielhardware-Evidence, fehlender Lizenz, unsicherem Checkpoint, Regression oder Nichterreichen der jeweiligen Zielwerte. Jede Backend-/Modell-/Tasktype-Kombination separat."
+  },
+  "guardrails": [
+    "Hub bleibt einzige Autorität für Planung, Queue, Routing, Delegation, Policy, Freigaben und Ressourcen-Budgets; Workers führen nur gebundene Aufträge aus.",
+    "Category-Todo ist passiver Backlog, nicht gestarteter Worker-Run. Organisation-Import nur mit Hub-admittierten Quellen und separater Promotion, Track-Ableitung, Adoption und Materialisierung.",
+    "Nur Hub Evidence Registry darf registrierte Quell- und Run-Identitäten vergeben. URLs hier sind Recherchehinweise, keine zugelassenen Evidence-Identitäten.",
+    "Neue Runtime optional, feature flag default off, additive kompatible Ports/Adapter; kein CLI-/API-Vertragsbruch, keine neue unabhängige Queue.",
+    "Keine Aussage, vorhandene GGUFs, MTP-Heads oder fremde Backbones könnten ohne Training/Portierung GLR. Keine Gleichsetzung von weniger Texttokens und weniger Forward-Passes.",
+    "Alle Trainings-/Decode-/Benchmark-Runs begrenzt, reproduzierbar, headless unter Hub-Policy und mit maschinenlesbarem blocked/failed Ergebnis statt unendlichem Warten.",
+    "Latentzustände sind keine auslesbaren Gedankengänge oder Evidenz. JSON, Tool-Calls, Patches und Entscheidungen weiterhin unabhängig überprüfen.",
+    "Keine Gewichte/Datasets ohne Lizenz- und Integritätsprüfung bündeln; keine produktive Modelländerung ohne Gate und Rollback."
+  ],
+  "categories": [
+    {
+      "name": "research",
+      "label": "P0: Forschungsgrundlagen, Quellensichtung und Architektur",
+      "items": [
+        {
+          "id": "GLR-01-01",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "GLR-Paper, Projektseite und offiziellen idiap/GLR-Code auf konkrete Versionen pinnen. Methode, Trainingsaufwand, Checkpoint-Verfügbarkeit, K-Latentschritte, Vergleichsgruppen und Grenzen extrahieren.",
+          "acceptance": [
+            "Quellenmatrix mit Paper-Version, Code-SHA, Modell-/Datensatzrevisionen, Messbedingungen und offenen Fragen; Primärquellen von eigenen Hypothesen trennen."
+          ],
+          "depends_on": []
+        },
+        {
+          "id": "GLR-01-02",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "A*-Thought-V2 und The Geometric Reasoner (TGR) als getrennte Forschungszweige untersuchen; Upstream-Code, Gewichte, Lizenz und Reproduzierbarkeit bestätigen.",
+          "acceptance": [
+            "Vergleichsmatrix: zusätzliche Gewichts-/Trainingsanforderungen, Embedding-/Hidden-State-Zugriff, erwartete Qualität, Latenz, Speicher. TGR nicht als belegter Einzelantwort-Speedup ausweisen."
+          ],
+          "depends_on": []
+        },
+        {
+          "id": "GLR-01-03",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Bestehende Ananta-Modellkatalog-, Provider-, Worker-, Benchmark-, Training- und GPU-Admission-Verträge sowie llama.cpp-Decision-Fork auf Wiederverwendung prüfen; NCM-Todo abgrenzen.",
+          "acceptance": [
+            "ADR mit konkreten Ist-Pfaden und Abhängigkeiten, schmalen Ports/Adaptern nach SOLID, keine zweite Task-Queue oder ungeprüfte Runner-Kompatibilität."
+          ],
+          "depends_on": []
+        },
+        {
+          "id": "GLR-01-04",
+          "status": "open",
+          "priority": "P0",
+          "risk": "high",
+          "task": "Lizenz, Supply Chain und Datenherkunft prüfen: Code, Basismodelle, abgeleitete Gewichte, Trainingsspuren und Benchmarks; Hub Evidence Registry berücksichtigen.",
+          "acceptance": [
+            "Lizenzmatrix, dokumentierte Redistribution-/Trainingserlaubnis, SBOM, SHA-Pins und erlaubte Quellen; unklare Lizenz bleibt blockiert. Hub lässt Quellen vor Verwendung zu und reserviert Runs vor Ausführung."
+          ],
+          "depends_on": [
+            "GLR-01-01",
+            "GLR-01-02"
+          ]
+        },
+        {
+          "id": "GLR-01-05",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Versuchsmatrix, GPU-/Disk-/Zeitbudgets und stufenweise Abbruchregeln vor Training festlegen.",
+          "acceptance": [
+            "Maschinenlesbarer Versuchsplan mit vorab definierten Quality Gates, reproduzierbaren Seeds, maximaler GPU-Stunden-/Speichergrenze, Messmethoden und Go/No-Go je Modellpfad."
+          ],
+          "depends_on": [
+            "GLR-01-01",
+            "GLR-01-02",
+            "GLR-01-03",
+            "GLR-01-04"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reproduction",
+      "label": "P0: Referenzimplementierung und lokale eGPU",
+      "items": [
+        {
+          "id": "GLR-02-01",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Isolierte Docker-Reproduktion mit Upstream-Lockfile, gepinntem Python/PyTorch/Transformers/CUDA/vLLM erstellen; CUDA-Blackwell-Kompatibilität der RTX 5060 Ti prüfen, bestehendes CUDA-Build-Setup wiederverwenden.",
+          "acceptance": [
+            "Reproduzierbares Build-Manifest, CPU-Contract- und GPU-Smoke-Test, offline/cache-fähig, keine neue native CUDA-Toolchain auf dem Host."
+          ],
+          "depends_on": [
+            "GLR-01-05"
+          ]
+        },
+        {
+          "id": "GLR-02-02",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Qwen3-0.6B und Qwen3-1.7B, offizielle GLR-Trainingskonfigurationen, Dataset-Splits und tatsächlich verfügbare Checkpoints inventarisieren; minimalen Download genehmigungs-/policygebunden ausführen.",
+          "acceptance": [
+            "Modell-/Dataset-Manifest mit Größen, Hashes, tokenizer/chat-template und Checkpoint-Status; keine angeblich verfügbaren Gewichte erfinden."
+          ],
+          "depends_on": [
+            "GLR-02-01"
+          ]
+        },
+        {
+          "id": "GLR-02-03",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Referenz-Decoder implementierungsnah nachvollziehen: gefrorene Eingabe-Embeddings, zweipassiges Training, linearer Transition-Head, Delta-Loss und Antwort-CE; normales Decoding nach K Schritten.",
+          "acceptance": [
+            "Kleine Tensor-Tests für Dimension/Dtype, Rekurrenz, Positions-/Attention-Masken, Stop/EOS, K=0, KV-Cache und Batch-Padding. Jeder latente Schritt zählt als Modellschritt."
+          ],
+          "depends_on": [
+            "GLR-02-02"
+          ]
+        },
+        {
+          "id": "GLR-02-04",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Verfügbare Referenzgewichte laden oder kleinstes reproduzierbares CoT-SFT/GLR-Paar erstellen. GPU/CPU-Funktionstest inkl. exakt versionierter Beispielaufgaben.",
+          "acceptance": [
+            "GLR real mit kontinuierlichen Eingaben ausgeführt (kein simuliertes Textkürzen); CoT-SFT und GLR gleicher Datensplit/Optimizereinstellungen; fehlende Gewichte explizit dokumentieren."
+          ],
+          "depends_on": [
+            "GLR-02-03",
+            "GLR-03-02"
+          ]
+        },
+        {
+          "id": "GLR-02-05",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Upstream HF-Decoder als Referenz und vLLM-Hybridpfad getrennt testen: K latente Schritte in HF, Übergabe von Prompt-/Latent-Embeddings an vLLM zur Textgeneration.",
+          "acceptance": [
+            "Latenz einschließlich beider Engines, ggf. doppelter Gewichtsbelegung und Re-Prefill; Speicher, Token-/Antwortabweichungen, CUDA-Kernelunterschiede. Keine naive Gleichsetzung mit nativem vLLM-GLR."
+          ],
+          "depends_on": [
+            "GLR-02-04"
+          ]
+        },
+        {
+          "id": "GLR-02-06",
+          "status": "open",
+          "priority": "P0",
+          "risk": "high",
+          "task": "Lokale Hardwareprofile vermessen: RTX 5060 Ti 16 GB (eGPU), BF16/FP16, Batch 1 zuerst; CPU-Fallback und optionale 24/80-GB-Referenzhardware separat.",
+          "acceptance": [
+            "Peak VRAM/RAM, thermische Stabilität, CUDA-OOM, Lade-/Unload-Zeit und eGPU-Transfer; verbleibende VRAM-Reserve für Laufzeitdienste. Keine Erfolgsbehauptung bei nicht ausgeführtem GPU-Test."
+          ],
+          "depends_on": [
+            "GLR-02-04"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "training",
+      "label": "P0/P1: GLR-Training mit begrenztem VRAM und Checkpoint-Lifecycle",
+      "items": [
+        {
+          "id": "GLR-03-01",
+          "status": "open",
+          "priority": "P0",
+          "risk": "high",
+          "task": "Reproduzierbare Datenpipeline aus erlaubten Mathematik-CoT-Traces: Deduplikation, Lizenz-/PII-Filter, kontrollierte <think>-Segmente, Längenfilter und Benchmark-Leakage-Checks.",
+          "acceptance": [
+            "Versions-/Split-Manifest, deterministisches Sampling, getrennte Train/Val/Test-Daten, keine ungeprüften privaten Agentenlogs."
+          ],
+          "depends_on": [
+            "GLR-02-02",
+            "GLR-01-04"
+          ]
+        },
+        {
+          "id": "GLR-03-02",
+          "status": "open",
+          "priority": "P0",
+          "risk": "high",
+          "task": "Kleinstmodell-Trainings-Smoke zuerst: Transition-Head und vollständiger Referenzpfad auf kurzem Kontext; RAM/VRAM vor dem nächsten Schritt messen und Upstream-Full-Finetuning von lokalen Varianten unterscheiden.",
+          "acceptance": [
+            "Endlicher Loss/Gradients, reproduzierbarer Update, Tokenizer-/Checkpoint-Validität, CPU synthetischer Test plus echte kleine GPU-Ausführung; Abbruch vor OOM/Überbudget."
+          ],
+          "depends_on": [
+            "GLR-03-01",
+            "GLR-02-03"
+          ]
+        },
+        {
+          "id": "GLR-03-03",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Lokale VRAM-Varianten vergleichen: eingefrorenes Backbone + Head, LoRA/QLoRA + Head, Gradient Checkpointing/Accumulation, ggf. CPU-Offload. Nicht als identisch mit publiziertem Full-Finetuning behandeln.",
+          "acceptance": [
+            "Je Variante gepaarte CoT-SFT/GLR-Qualität, Laufzeit, Peak VRAM, Checkpoint-Größe, Gradienten-/Quantisierungsstabilität."
+          ],
+          "depends_on": [
+            "GLR-02-04",
+            "GLR-02-06",
+            "GLR-03-02"
+          ]
+        },
+        {
+          "id": "GLR-03-04",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Trainings- und Inferenzparameter ablatieren: Delta-Discount, Loss-Gewichtung, freie/gefrostete Embeddings, K=0/1/5/10/20/50/100, Norm/Drift und Ansatz zur adaptiven Budgetwahl.",
+          "acceptance": [
+            "Versionierte Parameter-Matrix mit seeds, Val-Optimierung ohne Test-Tuning, stabile Trajektorien und Quality-Latency-Paretofront; naive K-Verkürzung als Kontrolle."
+          ],
+          "depends_on": [
+            "GLR-03-03",
+            "GLR-04-01"
+          ]
+        },
+        {
+          "id": "GLR-03-05",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Checkpoint-Lifecycle in bestehende Trainingsinfrastruktur einpassen (z.B. vorhandene Unsloth-/LoRA-Verträge prüfen): Modell, Head, Optimizer, RNG, Datenfortschritt, Trainer- und Architekturversion.",
+          "acceptance": [
+            "Atomischer Save/Resume mit Hashprüfung, reproduzierbarer Fortsetzung nach Abbruch, keine in-place Mutation produktiver Modellgewichte; Promotion nur nach Gate."
+          ],
+          "depends_on": [
+            "GLR-03-03",
+            "GLR-01-03"
+          ]
+        },
+        {
+          "id": "GLR-03-06",
+          "status": "open",
+          "priority": "P2",
+          "risk": "high",
+          "task": "Skalierung auf 4B/8B und anschließend 9B/27B/MoE-Coder-Kandidaten ausschließlich nach bestandener kleiner Stufe und separat bestätigter Architektur-/Gewichtskompatibilität.",
+          "acceptance": [
+            "Für jede Größe feasibility matrix, Trainingsbudget, Risiko, Vergleichsbaseline; bei 16-GB-OOM an passender Hardware ausführen oder begründet No-Go. Keine Massendownloads."
+          ],
+          "depends_on": [
+            "GLR-03-04",
+            "GLR-04-05",
+            "GLR-03-05"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "benchmarks",
+      "label": "P0: Faire Qualitäts-, Latenz- und Coding-Benchmarks",
+      "items": [
+        {
+          "id": "GLR-04-01",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Einheitlichen Benchmark-Harness aufsetzen: gepaarte Eingaben, Seeds, identische Backbones/Datensplits/Hardware/Engine und kontrollierte Temperatur, Batch, Prefill und Gesamt-Step-Caps.",
+          "acceptance": [
+            "Messschema für korrekt/inkorrekt/Timeout/OOM, getrennte text_tokens/latent_steps, GPU-Forward-Calls, p50/p95/p99, TTFT, time-to-correct-answer, joules/Antwort, Peak VRAM, GPU-seconds und Durchsatz korrekter Lösungen; Rohmetriken und gepaarte Bootstrap-CIs."
+          ],
+          "depends_on": [
+            "GLR-01-05",
+            "GLR-02-01"
+          ]
+        },
+        {
+          "id": "GLR-04-02",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "GSM8K, MATH500, SVAMP und ergänzend MultiArith/AMC23/OlympiadBench auf freigegebenen Splits mit identischen Budgets prüfen.",
+          "acceptance": [
+            "Paper-Reproduktion oder erklärtes Teilset mit Sample-Anzahl, Accuracy@budget, pass@1, alle Fehler im Nenner, getrennte Auswertung aller und nur korrekter Antworten. Externe H100-Zahlen nicht als eGPU-Ergebnis ausgeben."
+          ],
+          "depends_on": [
+            "GLR-02-04",
+            "GLR-04-01"
+          ]
+        },
+        {
+          "id": "GLR-04-03",
+          "status": "open",
+          "priority": "P0",
+          "risk": "medium",
+          "task": "Faire Geschwindigkeitsbaselines: ursprüngliches Modell, CoT-SFT mit/ohne trainierbare Embeddings, GLR-K=0, kurze explizite CoT, Soft Thinking/Coconut soweit verfügbar, schneller AR-Runner (Quantisierung/MTP/speculative decode) getrennt.",
+          "acceptance": [
+            "Matched-quality und matched-budget Vergleiche, Warm-/Cold-Latenz inkl. Laden und Queue Wartezeit getrennt; Speedup = baseline_wall_time / candidate_wall_time; keine Gleichsetzung mit tokens/s."
+          ],
+          "depends_on": [
+            "GLR-02-05",
+            "GLR-04-01",
+            "GLR-04-02"
+          ]
+        },
+        {
+          "id": "GLR-04-04",
+          "status": "open",
+          "priority": "P0",
+          "risk": "high",
+          "task": "Coding-Eval: HumanEval+/MBPP+ oder vergleichbare lizenzgeprüfte Tests, reale Repo-Patch-Aufgaben, mehrstufige Debugging-/Refactoring- und Repo-Kontext-Aufgaben mit deterministischem Test-Oracle.",
+          "acceptance": [
+            "Sandbox ohne Netzwerk/Secrets, gepaarte pass@1, Tests bestanden, Regressionen, Patch-Qualität, Zeit und Kosten pro gelöstem Problem; keine verdeckte Datenkontamination oder unbeaufsichtigte externe Änderungen."
+          ],
+          "depends_on": [
+            "GLR-04-01",
+            "GLR-02-04"
+          ]
+        },
+        {
+          "id": "GLR-04-05",
+          "status": "open",
+          "priority": "P0",
+          "risk": "high",
+          "task": "Vorab definierte Speed/Quality-Gates anhand separater End-Evaluation auswerten. K/Modellwahl auf Val; Test nur nach Fixierung der Konfiguration.",
+          "acceptance": [
+            "Go/No-Go-Report mit p50/P95, gepaarten CIs, Accuracy-Differenz, OOM/Timeout-Quote, matched-quality Paretofront und separatem Coding-Gate; kein Go bei unzureichender Stichprobe oder Verschlechterung."
+          ],
+          "depends_on": [
+            "GLR-04-02",
+            "GLR-04-03",
+            "GLR-04-04"
+          ]
+        },
+        {
+          "id": "GLR-04-06",
+          "status": "open",
+          "priority": "P1",
+          "risk": "medium",
+          "task": "Langkontext- und Concurrency-Profil: reale 8K/32K/128K und nur unterstützte 192K/256K+ Kontexte, Batch 1/2/4, Prefix-Cache/Quant-KV und Offload getrennt variieren.",
+          "acceptance": [
+            "Prefill-/Decode-Anteile, effektiver Kontext inkl. Latentschritte, KV-Peak, Sättigung, Kontextoverflow und deterministische Fallbacks; keine 500K/1M-Fähigkeit ohne echte Messung."
+          ],
+          "depends_on": [
+            "GLR-02-06",
+            "GLR-04-03"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "native_runtime",
+      "label": "P1: llama.cpp/GGUF/Decision Runner und optimierte Inferenz",
+      "items": [
+        {
+          "id": "GLR-05-01",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Machbarkeit nativer GLR-Inferenz in llama.cpp und bestehendem llama.cpp-vision-decision-Fork untersuchen: Embedding-Eingaben, letzte Hidden States, Transition-Matmul, Skip-vocab-Pfad, positionskorrekte KV-Updates.",
+          "acceptance": [
+            "Spur von konkretem ggml/llama-API bis CUDA-Kernel, benötigte Änderungen und Feature-Flags; Go/No-Go für native Portierung gegenüber HF/vLLM, kein reiner Prompt- oder GGUF-Konvertierungstrick."
+          ],
+          "depends_on": [
+            "GLR-01-03",
+            "GLR-02-03",
+            "GLR-04-05"
+          ]
+        },
+        {
+          "id": "GLR-05-02",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Versionierten GGUF-Export/Import entwerfen: GLR-Metadaten und Head-Tensor, Base-Checkpoint/Fine-Tuning, Tokenizer, Architektur und K-Konfiguration; Adapter-Merge explizit prüfen.",
+          "acceptance": [
+            "Roundtrip inkl. Tensor-Formen/Dtypes/Normen, SHA/Architekturvalidierung; normale Modelle bleiben lauffähig, inkompatibler Head/Checkpoint liefert klaren Fehler."
+          ],
+          "depends_on": [
+            "GLR-05-01",
+            "GLR-03-05"
+          ]
+        },
+        {
+          "id": "GLR-05-03",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Minimalen nativen Prototypen bauen: prefill -> K kontinuierliche Updates mit Backbone/KV und Head -> explizite autoregressive Antwort. Standard-Decode als substituierbare Strategie erhalten.",
+          "acceptance": [
+            "Vergleich per Step gegen FP32/BF16-Referenz (numerische Toleranz vorab), abort/stop/position rollback, keine Fake-Texttokens oder Einfügen falscher Token-IDs für latente Embeddings."
+          ],
+          "depends_on": [
+            "GLR-05-02",
+            "GLR-02-04"
+          ]
+        },
+        {
+          "id": "GLR-05-04",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "CUDA/GGML-Profiling und Quantisierung: FP16/BF16 Head als Ausgangspunkt, Q8/4-bit Backbone und KV-Konfigurationen einzeln ablatieren; Latent-Norm/Drift bei quantisierten Modellen prüfen.",
+          "acceptance": [
+            "Wall-clock bis Antwort, Backbone/Head/vocab-Kernelzeit, VRAM, Accuracy und Fehlerraten; Quantisierung nur bei bestandenen Paritäts-/Quality-Gates."
+          ],
+          "depends_on": [
+            "GLR-05-03",
+            "GLR-04-05"
+          ]
+        },
+        {
+          "id": "GLR-05-05",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "OpenAI-kompatible API und Decision-Runner/JEV-Kompatibilität: explizite Capability, internes Latentbudget, getrennte Nutzungsstatistik, Streaming erst ab Texttoken, JSON/Grammar und strukturierte Entscheidungen.",
+          "acceptance": [
+            "K=0 und Feature off verhalten sich unverändert; JSON-Validierung, Stop, Cancel, Partial-Output, Toolcalls und unknown-model Fehler geprüft; unsupportete Pfade fallen nur policy-konform zurück."
+          ],
+          "depends_on": [
+            "GLR-05-03",
+            "GLR-06-01"
+          ]
+        },
+        {
+          "id": "GLR-05-06",
+          "status": "open",
+          "priority": "P2",
+          "risk": "medium",
+          "task": "MTP/speculative decoding, CUDA Graphs, Batching und Prefix-Cache-Kombinationen getrennt untersuchen; kein Übernehmen bestehender MTP-Heads ohne Kompatibilitätsnachweis.",
+          "acceptance": [
+            "Ablation je Optimierung bei gleicher Qualität; Latent-Cache-Key enthält Modell/Head/Kontext/K-Budget und Isolation. Kein KV-Reuse bei inkompatiblen Modellen."
+          ],
+          "depends_on": [
+            "GLR-05-04",
+            "GLR-05-05",
+            "GLR-04-06"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "integration",
+      "label": "P1: Ananta Hub-Worker, GPU-Steuerung und Agenten",
+      "items": [
+        {
+          "id": "GLR-06-01",
+          "status": "open",
+          "priority": "P1",
+          "risk": "medium",
+          "task": "Optionalen versionierten Latent-Reasoning-Capability-Vertrag definieren: Modell/Runner, K/Stepbudget, Fähigkeitsgrenzen, Ergebnis, usage, Fehler und Provenance. Bestehende Provider-/Model-Catalog-Verträge additiv erweitern.",
+          "acceptance": [
+            "Flag standardmäßig aus; echte Discovery; fehlende Fähigkeit wird nicht erfunden; normale Chat-/Decision-Backends bleiben substituierbar; contracts in ananta_contracts, keine Hub-Serviceimporte im Worker."
+          ],
+          "depends_on": [
+            "GLR-01-03",
+            "GLR-04-05"
+          ]
+        },
+        {
+          "id": "GLR-06-02",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "GLR Docker-Sidecar/Worker-Adapter für besten bestätigten Referenzpfad bauen, native Backend-Strategie erst nach Parität ergänzen. Lifecycle/health/readiness/timeout/cancel/unload mit Ressourcenlimits.",
+          "acceptance": [
+            "Idempotente Hub-delegierte Jobs, leasegebundenes Ergebnis, sichere Credential-Grenzen, maschinenlesbare blockierte Ergebnisse, keine Worker-Queue/Peer-Dispatch oder parallele Orchestrierung."
+          ],
+          "depends_on": [
+            "GLR-06-01",
+            "GLR-02-05",
+            "GLR-02-06"
+          ]
+        },
+        {
+          "id": "GLR-06-03",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "GPU-Admission mit vorhandener Ressourcesteuerung und exklusiven Modell-/Trainingsleases integrieren; eGPU-Arbeit mit vorhandenen Coding-, Inkling-/Vision-, Meet-/Avatar- und Trainings-Workloads verträglich machen.",
+          "acceptance": [
+            "Headless E2E: Kapazität geprüft, priorisierte bestehende Workloads nicht verdrängt, kontrolliertes Checkpoint/Suspend/Unload/Resume, Timeout/Crash-Recovery, niemals unbelegte parallele GPU-Belegung. Keine zusätzlichen Scheduler."
+          ],
+          "depends_on": [
+            "GLR-06-02",
+            "GLR-03-05"
+          ]
+        },
+        {
+          "id": "GLR-06-04",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Hub-gesteuerte GLR-Modellrouting-Policy entwickeln: nur explizit evaluierte Tasktypen, max_steps/max_K/Timeout/Costs aus Policy; risikoarme Aufgaben zuerst; Fallback auf Standard-Modelle bei fehlender Fähigkeit oder begrenztem Budget.",
+          "acceptance": [
+            "Keine selbsttätige Modellumstellung; deterministische Modellwahl, Kosten-/Schrittreservierung, Fallback-Reason-Code, bounded retry; keine Policy-/Security-/Budget-Denials umgehen."
+          ],
+          "depends_on": [
+            "GLR-06-01",
+            "GLR-06-02",
+            "GLR-04-05"
+          ]
+        },
+        {
+          "id": "GLR-06-05",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Agentische End-to-End-Aufgaben: OpenCode/Coding-Agenten, strukturierte Planning-Track-Ausgabe, Tool-Loop/MCP und JEV getrennt vergleichen; Paperclip-/externe Agenten nur über bestehende autorisierte Adapter.",
+          "acceptance": [
+            "Testmatrix mit identischer Aufgabe/Tool-Rechten, korrekter Schema-/Tool-Nutzung, Tests, delegierten Aufgaben, Zeit bis verifiziertem Ergebnis und Gesamtkosten; keine Peer-Orchestrierung oder Auto-Promotion."
+          ],
+          "depends_on": [
+            "GLR-06-04",
+            "GLR-04-04"
+          ]
+        },
+        {
+          "id": "GLR-06-06",
+          "status": "open",
+          "priority": "P1",
+          "risk": "medium",
+          "task": "Observability in bestehenden Operator-TUI/Model-Dashboard/Benchmark-Ansichten ergänzen: Provider, Modell/Head-Version, K, Texttokens, Latentschritte, p50/P95, VRAM, Fallback und Error Codes.",
+          "acceptance": [
+            "Latente Zustände nicht als lesbare CoT oder nachweislich korrekte Begründung ausgeben; keine sensiblen Latent-Vektoren/Prompts im Default-Log. Metriken nach Runner/Profil getrennt."
+          ],
+          "depends_on": [
+            "GLR-06-02",
+            "GLR-04-01"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "alternative_methods",
+      "label": "P2: Alternative geometrische Verfahren, adaptive Steuerung und Kombinationsforschung",
+      "items": [
+        {
+          "id": "GLR-07-01",
+          "status": "open",
+          "priority": "P2",
+          "risk": "high",
+          "task": "A*-Thought-V2 in isoliertem Forschungsworker reproduzieren (explizit/latent interleaved, PCA-Richtungsmetrik, stepwise embedding forcing, label forcing); konkrete V2-Version des verlinkten Repos erst bestätigen.",
+          "acceptance": [
+            "Getrennte Modell-/Training-/Zeitmessung; 9B/27B nur bei passender Hardware oder kleiner validierter Portierung, kein theoretischer Speedup als Messwert."
+          ],
+          "depends_on": [
+            "GLR-01-02",
+            "GLR-04-01",
+            "GLR-04-05"
+          ]
+        },
+        {
+          "id": "GLR-07-02",
+          "status": "open",
+          "priority": "P2",
+          "risk": "high",
+          "task": "TGR als training-free Kontrollzweig prüfen: chunkweise latente Kandidatensuche, Look-ahead, Geometrie-Regularisierung und Speicherbudget, Cache-Reset-Auswirkung auf Kontexttreue.",
+          "acceptance": [
+            "Fixed-budget Pass@k-AUC und Qualitätslatenz, reale Overheads, gleich starke Best-of-k-Baseline, keine Behauptung, TGR verkürze jede Einzelantwort."
+          ],
+          "depends_on": [
+            "GLR-01-02",
+            "GLR-04-01"
+          ]
+        },
+        {
+          "id": "GLR-07-03",
+          "status": "open",
+          "priority": "P2",
+          "risk": "high",
+          "task": "Adaptive K-/Early-Exit-Policy experimentell erforschen: Unsicherheit, Embedding-Norm, Winkel und Verifier-Signal gegen feste K, explizite Scratchpad- und Fallback-Wege testen.",
+          "acceptance": [
+            "Val-kalibrierte Regeln, Maximalbudget, Fehlalarme und Fehlerfortpflanzung; kein automatischer K-Wechsel ohne validierte Thresholds; abgelehnte Kandidaten sauber verrechnen."
+          ],
+          "depends_on": [
+            "GLR-03-04",
+            "GLR-04-05"
+          ]
+        },
+        {
+          "id": "GLR-07-04",
+          "status": "open",
+          "priority": "P2",
+          "risk": "medium",
+          "task": "GLR mit NCM/GraphRAG/CodeCompass ausschließlich über klare Schnittstellen und unabhängige Ablationen prüfen: schnellere Kandidatenbildung, explizite Plan-/Code-Verifikation, keine latent-only Wahrheit.",
+          "acceptance": [
+            "Messbarer Zusatznutzen gegenüber jeweils einzelnem Verfahren, keine doppelte Orchestrierung, keine ungeprüften latenten Vektoren als Fakten/Quellen persistieren."
+          ],
+          "depends_on": [
+            "GLR-06-05",
+            "GLR-07-03"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "safety_release",
+      "label": "P1: Verifikation, Sicherheit, Release-Gates und Rollout",
+      "items": [
+        {
+          "id": "GLR-08-01",
+          "status": "open",
+          "priority": "P0",
+          "risk": "high",
+          "task": "Threat Model für Modell-/Checkpoint-/Dataset-Supply-Chain, prompt injection, manipulierte Latents/Tensorgrößen, Ressourcenerschöpfung und stille Qualitätsregression erstellen.",
+          "acceptance": [
+            "Vertrauenswürdige Manifeste, kein untrusted pickle/remote-code, bounded shapes/K/Timeouts, least privilege, tenant-isolierte Caches, negative automatisierte Tests."
+          ],
+          "depends_on": [
+            "GLR-01-04",
+            "GLR-01-03"
+          ]
+        },
+        {
+          "id": "GLR-08-02",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Output-Qualitätsgates für Text, Pläne, Tool-Calls und Decisions: Schema-, Policy-, Repo- und Test-Validierung; Reasoning-Kompression darf keine Autorität oder ungeprüfte Aktion erzeugen.",
+          "acceptance": [
+            "Negativtests für fehlerhafte/falsche strukturierte Ausgaben, prompt injection, OOM, NaN, Stop, lease drift und sichere Abbruchpfade; policykontrollierte headless Genehmigungen statt manueller Testschritte."
+          ],
+          "depends_on": [
+            "GLR-08-01",
+            "GLR-06-05"
+          ]
+        },
+        {
+          "id": "GLR-08-03",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Hub Evidence Registry und Release-Gate integrieren: echte source approvals, vorab reservierte benchmark-/train-/eval-runs, unveränderliche Ergebnisbindung und Vergleichsbericht je Version/Backend.",
+          "acceptance": [
+            "Keine selbst erzeugten IDs oder post-hoc-Belege, synthetische/CPU-Smoketests nie als produktive GPU-Evidence werten; Schema-, Revisions-, Scope- und Reproduzierbarkeitsprüfung automatisch."
+          ],
+          "depends_on": [
+            "GLR-08-01",
+            "GLR-04-05",
+            "GLR-06-06"
+          ]
+        },
+        {
+          "id": "GLR-08-04",
+          "status": "open",
+          "priority": "P1",
+          "risk": "high",
+          "task": "Headless Integrations-/GPU-Regression inkl. bestehender Normalprofile: kontrollierter Start/Stop, Preemption, Neustart, Stale Lease, Queue-Fortschritt, Trainingscheckpoint, Rollback; native Runner zusätzlich nur wenn real verfügbar.",
+          "acceptance": [
+            "Gezielte CI-Vertragschecks ohne GPU/Weights sowie opt-in echte eGPU-Gates mit reservierten Runs; kein Erfolg bei übersprungenen Tests. Bestehende API-, Queue-, Coding-, Decision- und Tool-Tests bleiben grün."
+          ],
+          "depends_on": [
+            "GLR-06-03",
+            "GLR-08-02",
+            "GLR-08-03"
+          ]
+        },
+        {
+          "id": "GLR-08-05",
+          "status": "open",
+          "priority": "P1",
+          "risk": "medium",
+          "task": "Pilot-Rollout und Betriebsdokumentation: zunächst Shadow-/Canary-Evaluation mit Flag OFF im Standardbetrieb, danach explizit freigegebene Modelle und Tasktypen; Vergleich und Rückkehr zum Standardrunner dokumentieren.",
+          "acceptance": [
+            "Alle definierten Gates nachweislich bestanden oder klarer No-Go; Feature-Flag rollback ohne Daten-/Taskverlust, Runbook für OOM/Checkpoint/Queue/Supportgrenzen, messbarer Vorteil auf echter Zielhardware."
+          ],
+          "depends_on": [
+            "GLR-08-04",
+            "GLR-04-05"
+          ]
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "total_items": 44,
+    "by_status": {
+      "completed": 0,
+      "partial": 0,
+      "open": 44
+    },
+    "notes": [
+      "Alle Tasks sind offen; keine Implementierung, Training oder lokale Speedup-Messung erfolgt.",
+      "Empfohlene Reihenfolge ist eine vollständige topologische Ordnung. Optionale Forschungszweige dürfen nach dokumentiertem No-Go beendet werden; sie sind keine Voraussetzung für die Kern-Release-Stufe.",
+      "Bei Umsetzung tatsächliche Pfade, vorhandene Werkzeuge und Contracts erneut prüfen; die angegebenen Akzeptanzwerte sind Vorschläge, keine publizierten GLR-Ergebnisse."
+    ],
+    "recommended_order": [
+      "GLR-01-01",
+      "GLR-01-02",
+      "GLR-01-03",
+      "GLR-01-04",
+      "GLR-01-05",
+      "GLR-08-01",
+      "GLR-02-01",
+      "GLR-02-02",
+      "GLR-04-01",
+      "GLR-02-03",
+      "GLR-03-01",
+      "GLR-07-02",
+      "GLR-03-02",
+      "GLR-02-04",
+      "GLR-02-05",
+      "GLR-02-06",
+      "GLR-04-02",
+      "GLR-04-04",
+      "GLR-03-03",
+      "GLR-04-03",
+      "GLR-03-04",
+      "GLR-03-05",
+      "GLR-04-05",
+      "GLR-04-06",
+      "GLR-03-06",
+      "GLR-05-01",
+      "GLR-06-01",
+      "GLR-07-01",
+      "GLR-07-03",
+      "GLR-05-02",
+      "GLR-06-02",
+      "GLR-05-03",
+      "GLR-06-03",
+      "GLR-06-04",
+      "GLR-06-06",
+      "GLR-05-04",
+      "GLR-05-05",
+      "GLR-06-05",
+      "GLR-08-03",
+      "GLR-05-06",
+      "GLR-07-04",
+      "GLR-08-02",
+      "GLR-08-04",
+      "GLR-08-05"
+    ]
+  }
+}
