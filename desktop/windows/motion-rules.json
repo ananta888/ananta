@@ -212,5 +212,122 @@
       "created_by": "ananta-desktop",
       "rationale": "Stay where the user placed the pet"
     }
+  },
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.semantic",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "all": [
+        {
+          "eq": [
+            "active_panel",
+            "explore"
+          ]
+        },
+        {
+          "eq": [
+            "policy_state",
+            "open"
+          ]
+        }
+      ]
+    },
+    "action": {
+      "kind": "suggest_target",
+      "max_step": 2
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Explore a nearby unvisited cell"
+    }
+  },
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.semantic",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "all": [
+        {
+          "eq": [
+            "active_panel",
+            "explore"
+          ]
+        },
+        {
+          "eq": [
+            "policy_state",
+            "edge"
+          ]
+        }
+      ]
+    },
+    "action": {
+      "kind": "lurk_near",
+      "max_step": 1
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Trace a nearby edge with smaller steps"
+    }
+  },
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.semantic",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "all": [
+        {
+          "eq": [
+            "active_panel",
+            "explore"
+          ]
+        },
+        {
+          "eq": [
+            "policy_state",
+            "revisit"
+          ]
+        }
+      ]
+    },
+    "action": {
+      "kind": "fast_target",
+      "max_step": 3
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Leave a previously explored area"
+    }
   }
 ]

@@ -322,7 +322,10 @@ partial class Trio
             bool active = following == this;
             var profile = active && (mode == 0 || mode == 4) ? "follow" : modes[mode];
             var rule = rules.actions[profile + "/" + cursor.state];
-            bool automatic = rule.kind != "suggest_target" && rule.kind != "no_action";
+            bool roam = ExploreNow && !win.IsMouseOver && (F.Control.ModifierKeys & F.Keys.Control) == 0;
+            if (roam)
+                rule = Explore(screen, m);
+            bool automatic = !roam && rule.kind != "suggest_target" && rule.kind != "no_action";
             if (active)
             {
                 if (here)
@@ -341,6 +344,9 @@ partial class Trio
                     tx = x;
                     ty = y;
                 }
+            }
+            else if (roam)
+            { /* Explore already selected the next reachable cell. */
             }
             else if (!locked && !pinned && (F.Control.ModifierKeys & F.Keys.Control) == 0 && !win.IsMouseOver &&
                      rule.kind != "no_action" && (desk == null || !desk.IsVisible))
@@ -459,6 +465,14 @@ partial class Trio
                 var item = p;
                 Add(menu, names[p.id] + " · Chat", () => item.Quick(false));
             }
+            explorationItem = new F.MenuItem("Erkundung für alle drei erlauben …", (sender, e) => ToggleExplore());
+            menu.MenuItems.Add(explorationItem);
+            Add(menu, "Erkundungskarte leeren",
+                () =>
+                {
+                    if (exploring)
+                        ForgetMap();
+                });
             Add(menu, "Status anzeigen", () => tray.ShowBalloonTip(4000, "Ananta", status, F.ToolTipIcon.Info));
             Add(menu, "Alle ein- oder ausblenden", () => ToggleHidden());
             Add(menu, "Bewegung pausieren / fortsetzen", () => locked = !locked);

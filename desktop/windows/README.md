@@ -10,6 +10,14 @@ Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält a
 - Unter **Konfiguration** speicherst du Breite (100–1600), Höhe (40–1000), OCR-Sprache, Antwortlänge und Vision je Figur. Die Werte liegen unter %LOCALAPPDATA%\AnantaTrio. Die Auswahl bleibt auf dem Monitor unter dem Mauszeiger.
 - In **Analyse** kannst du den erkannten Text prüfen, bearbeiten und analysieren oder in einen Chatentwurf übernehmen. Strg+Enter sendet. Der Chat verwendet bis zu vier vorherige Frage-Antwort-Paare pro Figur. „Leeren“ löscht die jeweilige Ansicht im Arbeitsspeicher.
 
+## Lokale Erkundung
+
+Öffne per Rechtsklick das Menü einer Schlange oder das Infobereichssymbol und wähle **Erkundung für alle drei erlauben …**. Erst nach deiner Bestätigung dürfen die drei alle angeschlossenen Monitore erkunden. Beim nächsten Start ist die Freigabe wieder aus.
+
+Jede aktive Schlange prüft zeitversetzt höchstens alle 1,2 Sekunden ein Feld von bis zu 240 × 180 Pixeln um sich herum. Die App schätzt Fensterränder anhand von Fenstergeometrie und Kontrastwechseln. Die DSL regelt das Tempo auf freier Fläche, an Kanten und beim Wiederbesuch. Bei manueller Ausschnittwahl pausiert die Erkundung. Die Orientierung läuft lokal ohne OCR, Modell, Hub oder Bilddiagnose. Die App verwirft die Bilddaten nach jedem Blick.
+
+**Strg + Rechtsklick → Meine Karte** zeigt die besuchten Bereiche der jeweiligen Schlange. Jede merkt sich im Arbeitsspeicher bis zu 512 Rasterfelder mit 96 Pixeln Seitenlänge, Besuchshäufigkeit, Zeitpunkt und Kanten. Nach 30 Minuten berücksichtigt sie einen alten Eintrag nicht mehr. **Erkundung beenden und Karte löschen** beendet die Freigabe und leert alle drei Karten.
+
 ## Größe, Bewegung und Sichtfeld
 
 - **Strg + Mausrad** über der Schlange oder **Größer / Kleiner** im Kontextmenü ändert und speichert ihre Größe. Unter **Konfiguration** ist die Größe von 50 bis 225 Prozent einstellbar. Speichern übernimmt das Profil dieser Figur.
@@ -27,7 +35,7 @@ Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält a
 
 ### Bewegung mit der Heuristic DSL v2
 
-[Die Desktopregeln](motion-rules.json) verwenden die [Ananta DSL v2](../../docs/architecture/heuristic-dsl-v2.md) mit den Maus- und Verlaufsquellen der TUI. Die Windows-Adaption verwendet `active_panel` für das Bewegungsprofil und `policy_state` für den Bewegungszustand. `python3 -m desktop.windows.compile_motion` im Repository-Stamm validiert die Regeln gegen das Schema und die Capability-Prüfung. Der vorhandene DslEvaluator wertet alle 15 Kombinationen aus. Der Compiler übernimmt die Parameter aus den aktiven TUI-Regeln snake-follow-default-v1 und snake-lurk-default-v1.
+[Die Desktopregeln](motion-rules.json) verwenden die [Ananta DSL v2](../../docs/architecture/heuristic-dsl-v2.md) mit den Maus- und Verlaufsquellen der TUI. Die Windows-Adaption verwendet `active_panel` für das Bewegungsprofil und `policy_state` für den Bewegungszustand. `python3 -m desktop.windows.compile_motion` im Repository-Stamm validiert die Regeln gegen das Schema und die Capability-Prüfung. Der vorhandene DslEvaluator wertet alle 15 Bewegungskombinationen und drei Erkundungszustände aus. Der Compiler übernimmt die Parameter aus den aktiven TUI-Regeln snake-follow-default-v1 und snake-lurk-default-v1.
 
 Die erzeugte motion-table.json wird mit build.ps1 eingebettet. Änderungen an den JSON-Regeln erfordern erneutes Kompilieren und Bauen. `python3 -m pytest -q tests/team/test_trio_motion.py` prüft die Tabelle auf Aktualität. Die Windows-App schätzt Mausgeschwindigkeit und Richtung im Arbeitsspeicher. Für Bewegung und Vorhersage werden keine Screenshots erstellt und keine Zeigerverläufe gespeichert oder übertragen. Die Vorhersage ist geometrisch, keine Einschätzung der Absicht des Benutzers.
 

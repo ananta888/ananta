@@ -1,0 +1,416 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using D = System.Drawing;
+using F = System.Windows.Forms;
+
+partial class Trio
+{
+    // One session-only, explicit permission. No connection to the chat, OCR or diagnostics pipeline.
+    static bool exploring;
+    static DateTime nextSensor;
+    static F.MenuItem explorationItem;
+    const int LocalWidth = 240, LocalHeight = 180;
+    static void ToggleExplore()
+    {
+        if (!exploring)
+        {
+            var answer = MessageBox.Show(
+                "Dürfen alle drei Schlangen auf allen Monitoren ihre direkte Umgebung erkunden?\n\nJe Figur " +
+                    "höchstens 240 × 180 Pixel pro Blick, etwa einmal pro Sekunde. Die Auswertung bleibt auf diesem " +
+                    "PC. " +
+                    "Nur besuchte Felder und Kanten bleiben im Arbeitsspeicher. Keine Bilder im " +
+                    "Diagnoseordner.\n\nZum " +
+                    "Beenden erneut auf „Erkundung“ klicken.",
+                "Lokale Erkundung für diese Sitzung", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes)
+                return;
+            Stop();
+        }
+        SetExplore(!exploring);
+    }
+    static void SetExplore(bool enabled)
+    {
+        exploring = enabled;
+        foreach (var p in pets)
+            p.ResetExplore();
+        if (explorationItem != null)
+        {
+            explorationItem.Checked = enabled;
+            explorationItem.Text =
+                enabled ? "Erkundung beenden und Karte löschen" : "Erkundung für alle drei erlauben …";
+        }
+        if (tray != null)
+            tray.Text = enabled ? "Ananta · lokale Erkundung aktiv" : "Ananta · Desktop-Trio";
+    }
+    static void ForgetMap()
+    {
+        foreach (var p in pets)
+            p.ResetExplore();
+    }
+    [Flags]
+    enum BorderHint
+    {
+        None = 0,
+        Vertical = 1,
+        Horizontal = 2
+    }
+    sealed class Visit
+    {
+        public int count;
+        public BorderHint edges;
+        public DateTime seen;
+    }
+    sealed class LocalMap
+    {
+        public readonly Dictionary<D.Point, Visit> cells = new Dictionary<D.Point, Visit>();
+        static D.Point Cell(D.Point p)
+        {
+            return new D.Point((int)Math.Floor(p.X / 96.0), (int)Math.Floor(p.Y / 96.0));
+        }
+        public Visit Lookup(D.Point p, DateTime now)
+        {
+            Visit v;
+            return cells.TryGetValue(Cell(p), out v) && (now - v.seen).TotalMinutes < 30 ? v : null;
+        }
+        public Visit Remember(D.Point p, BorderHint edges, DateTime now)
+        {
+            var key = Cell(p);
+            var v = Lookup(p, now) ?? new Visit();
+            v.seen = now;
+            v.edges = edges;
+            v.count = Math.Min(8, v.count + 1);
+            if (!cells.ContainsKey(key) && cells.Count >= 512)
+            {
+                var oldest = DateTime.MaxValue;
+                var first = D.Point.Empty;
+                foreach (var e in cells)
+                    if (e.Value.seen < oldest)
+                    {
+                        oldest = e.Value.seen;
+                        first = e.Key;
+                    }
+                cells.Remove(first);
+            }
+            cells[key] = v;
+            return v;
+        }
+    }
+
+    // Long, aligned changes in luminance are weak edge hints. No pixels survive this call.
+    static BorderHint Contrast(D.Bitmap patch)
+    {
+        const int stride = 6;
+        int cols = patch.Width / stride, rows = patch.Height / stride;
+        var above = new int[cols];
+        var vertical = new int[cols];
+        var result = BorderHint.None;
+        for (int j = 0; j < rows; j++)
+        {
+            int left = 0, horizontal = 0;
+            for (int i = 0; i < cols; i++)
+            {
+                var pixel = patch.GetPixel(i * stride, j * stride);
+                int luma = (pixel.R * 3 + pixel.G * 6 + pixel.B) / 10;
+                if (i > 0 && Math.Abs(left - luma) > 48)
+                    vertical[i]++;
+                if (j > 0 && Math.Abs(above[i] - luma) > 48)
+                    horizontal++;
+                left = above[i] = luma;
+            }
+            if (horizontal * 10 >= cols * 7)
+                result |= BorderHint.Horizontal;
+        }
+        foreach (int n in vertical)
+            if (n * 10 >= rows * 7)
+                result |= BorderHint.Vertical;
+        return result;
+    }
+    static BorderHint FrameHint(D.Rectangle view, D.Rectangle frame)
+    {
+        if (!view.IntersectsWith(frame))
+            return BorderHint.None;
+        BorderHint result = BorderHint.None;
+        if (frame.Left >= view.Left || frame.Right <= view.Right)
+            result |= BorderHint.Vertical;
+        if (frame.Top >= view.Top || frame.Bottom <= view.Bottom)
+            result |= BorderHint.Horizontal;
+        return result;
+    }
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("kernel32.dll")]
+    static extern uint GetCurrentProcessId();
+    static BorderHint ObservePatch(D.Rectangle view)
+    {
+        BorderHint edges = BorderHint.None;
+        // Only probe windows under points inside the patch, without names or contents.
+        foreach (int dx in new[] { 3, view.Width / 2, view.Width - 4 })
+            foreach (int dy in new[] { 3, view.Height / 2, view.Height - 4 })
+            {
+                var handle = GetAncestor(WindowFromPoint(new D.Point(view.Left + dx, view.Top + dy)), 2);
+                uint pid;
+                Box rect;
+                if (handle == IntPtr.Zero || handle == GetShellWindow() ||
+                    GetWindowThreadProcessId(handle, out pid) == 0 || pid == GetCurrentProcessId() ||
+                    !GetWindowRect(handle, out rect))
+                    continue;
+                edges |= FrameHint(view, D.Rectangle.FromLTRB(rect.l, rect.t, rect.r, rect.b));
+            }
+        using (var patch = new D.Bitmap(view.Width, view.Height, D.Imaging.PixelFormat.Format24bppRgb))
+        {
+            using (var g = D.Graphics.FromImage(patch))
+                g.CopyFromScreen(view.Location, D.Point.Empty, view.Size, D.CopyPixelOperation.SourceCopy);
+            return edges | Contrast(patch);
+        }
+    }
+    static void CheckExplore()
+    {
+        var view = new D.Rectangle(-240, 30, 240, 180);
+        if (FrameHint(view, new D.Rectangle(-300, 10, 140, 800)) != BorderHint.Vertical ||
+            FrameHint(view, new D.Rectangle(-500, 90, 600, 300)) != BorderHint.Horizontal ||
+            FrameHint(view, new D.Rectangle(42, 32, 55, 55)) != BorderHint.None)
+            throw new Exception("Window edges");
+        using (var patch = new D.Bitmap(240, 180))
+        {
+            using (var g = D.Graphics.FromImage(patch))
+            {
+                g.Clear(D.Color.White);
+                g.FillRectangle(D.Brushes.Black, 120, 0, 120, 180);
+            }
+            if (Contrast(patch) != BorderHint.Vertical)
+                throw new Exception("Local contrast");
+        }
+        var map = new LocalMap();
+        var t = DateTime.UtcNow;
+        var a = new D.Point(-1, 15);
+        map.Remember(a, BorderHint.Vertical, t);
+        if (map.Lookup(new D.Point(1, 15), t) != null || map.Lookup(a, t.AddMinutes(31)) != null ||
+            map.Remember(a, BorderHint.None, t).count != 2)
+            throw new Exception("Local memory");
+        for (int n = 0; n < 540; n++)
+            map.Remember(new D.Point(120 * n, 2), BorderHint.None, t.AddSeconds(n));
+        if (map.cells.Count != 512)
+            throw new Exception("Unbounded map");
+        foreach (var pet in pets)
+            pet.TestLocalRoute();
+    }
+    partial class Pet
+    {
+        readonly LocalMap visited = new LocalMap();
+        DateTime nextLook;
+        int samples;
+        double heading;
+        string terrain = "open";
+        Button exploreSwitch;
+        Expander mapPanel;
+        Footprints footprints;
+        sealed class Footprints : FrameworkElement
+        {
+            readonly Pet owner;
+            public Footprints(Pet pet)
+            {
+                owner = pet;
+                Height = 130;
+                Margin = new Thickness(5);
+            }
+            protected override void OnRender(System.Windows.Media.DrawingContext dc)
+            {
+                var bounds = F.SystemInformation.VirtualScreen;
+                double ratio = Math.Min((ActualWidth - 8) / Math.Max(1, bounds.Width),
+                                        (ActualHeight - 8) / Math.Max(1, bounds.Height));
+                if (ratio <= 0)
+                    return;
+                double left = (ActualWidth - ratio * bounds.Width) / 2 - bounds.Left * ratio;
+                double top = (ActualHeight - ratio * bounds.Height) / 2 - bounds.Top * ratio;
+                foreach (var display in F.Screen.AllScreens)
+                {
+                    var b = display.Bounds;
+                    dc.DrawRectangle(
+                        System.Windows.Media.Brushes.AliceBlue,
+                        new System.Windows.Media.Pen(System.Windows.Media.Brushes.SlateGray, 1),
+                        new Rect(left + b.X * ratio, top + b.Y * ratio, b.Width * ratio, b.Height * ratio));
+                }
+                double unit = 96 * ratio;
+                var now = DateTime.UtcNow;
+                foreach (var item in owner.visited.cells)
+                {
+                    var entry = item.Value;
+                    if ((now - entry.seen).TotalMinutes >= 30)
+                        continue;
+                    var color = entry.edges != BorderHint.None ? System.Windows.Media.Brushes.Teal
+                                                               : System.Windows.Media.Brushes.MediumAquamarine;
+                    double sx = left + item.Key.X * unit, sy = top + item.Key.Y * unit;
+                    dc.DrawRectangle(color, null, new Rect(sx, sy, Math.Max(1, unit - .5), Math.Max(1, unit - .5)));
+                }
+                dc.DrawEllipse(
+                    new System.Windows.Media.SolidColorBrush(tints[owner.id]),
+                    new System.Windows.Media.Pen(System.Windows.Media.Brushes.Black, 1),
+                    new Point(left + (owner.x + owner.size * .5) * ratio, top + (owner.y + owner.size * .5) * ratio), 4,
+                    4);
+            }
+        }
+        TextBlock exploreInfo;
+        bool ExploreNow
+        {
+            get {
+                return exploring && following == null && !hidden && !locked && !pinned && !reading && !drag &&
+                       !menuOpen && !Compact && (desk == null || !desk.IsVisible);
+            }
+        }
+        public void ResetExplore()
+        {
+            visited.cells.Clear();
+            samples = 0;
+            heading = (id + 1) * 2.1;
+            terrain = "open";
+            nextLook = DateTime.UtcNow.AddMilliseconds(350 * id);
+            if (following != this)
+            {
+                tx = x;
+                ty = y;
+            }
+            UpdateExploreInfo();
+        }
+        void UpdateExploreInfo()
+        {
+            if (exploreSwitch == null)
+                return;
+            mapPanel.Visibility = exploring ? Visibility.Visible : Visibility.Collapsed;
+            footprints.InvalidateVisual();
+            exploreSwitch.Content =
+                exploring ? "Erkundung beenden und Karte löschen" : "Erkundung für alle drei erlauben …";
+            exploreInfo.Text = exploring ? "Aktiv · " + visited.cells.Count + " Felder für " + names[id] +
+                                               " · pausiert im Einstellungsfenster"
+                                         : "Aus · lokal, ohne OCR, Chat oder Bildspeicherung";
+        }
+        void ExplorePanel(StackPanel config)
+        {
+            config.Children.Add(Label("Gemeinsame Erkundung · 240 × 180 Pixel pro Schlange"));
+            exploreSwitch = Btn("Erkundung", ToggleExplore);
+            config.Children.Add(exploreSwitch);
+            exploreInfo = Label("");
+            config.Children.Add(exploreInfo);
+            footprints = new Footprints(this);
+            mapPanel = new Expander { Header = "Meine Karte · hell besucht, dunkel Kante", Content = footprints,
+                                      Margin = new Thickness(4) };
+            config.Children.Add(mapPanel);
+            UpdateExploreInfo();
+        }
+        public void TestLocalRoute()
+        {
+            var box = new D.Rectangle(-1920, 0, 1920, 1080);
+            var origin = new D.Point(-960, 540);
+            var now = DateTime.UtcNow;
+            var next = Destination(origin, box, D.Point.Empty, now, BorderHint.Vertical, rules.actions["explore/edge"]);
+            if (!box.Contains(next) || next == origin)
+                throw new Exception("Local route");
+            visited.Remember(next, BorderHint.None, now);
+            var fresh =
+                Destination(origin, box, D.Point.Empty, now, BorderHint.Vertical, rules.actions["explore/edge"]);
+            if (visited.Lookup(fresh, now) != null)
+                throw new Exception("Revisit");
+            ResetExplore();
+            if (visited.cells.Count != 0 || ExploreNow)
+                throw new Exception("Exploration must default to off.");
+        }
+        D.Point Destination(D.Point origin, D.Rectangle b, D.Point mouse, DateTime now, BorderHint edges,
+                            ActionRule rule)
+        {
+            double best = double.MinValue;
+            D.Point choice = origin;
+            double direction = heading;
+            for (int k = 0; k < 16; k++)
+            {
+                double angle = k * Math.PI / 8, ax = Math.Cos(angle), ay = Math.Sin(angle);
+                int radius = rule.kind == "fast_target" ? 182 : rule.kind == "lurk_near" ? 98 : 132;
+                int half = size / 2;
+                var target = new D.Point(
+                    Math.Max(b.Left + half, Math.Min(b.Right - size + half, origin.X + (int)(radius * ax))),
+                    Math.Max(b.Top + half, Math.Min(b.Bottom - size + half, origin.Y + (int)(radius * ay))));
+                if (Math.Abs(target.X - origin.X) + Math.Abs(target.Y - origin.Y) < 55)
+                    continue;
+                var prior = visited.Lookup(target, now);
+                double score = prior == null ? 9 : -prior.count * 3 + (prior.edges != BorderHint.None ? 1 : 0);
+                score += 2.5 * Math.Cos(angle - heading) + rng.NextDouble();
+                if ((edges & BorderHint.Vertical) != 0)
+                    score += 4 * Math.Abs(ay);
+                if ((edges & BorderHint.Horizontal) != 0)
+                    score += 4 * Math.Abs(ax);
+                if (Math.Abs(target.X - mouse.X) + Math.Abs(target.Y - mouse.Y) < size + 90)
+                    score -= 18;
+                foreach (var p in pets)
+                    if (p != this && Math.Abs(target.X - (p.tx + p.size / 2)) < (size + p.size) / 2 + 10 &&
+                        Math.Abs(target.Y - (p.ty + p.size / 2)) < (size + p.size) / 2 + 10)
+                        score -= 20;
+                if (score > best)
+                {
+                    best = score;
+                    choice = target;
+                    direction = angle;
+                }
+            }
+            heading = direction;
+            return choice;
+        }
+        ActionRule Explore(F.Screen screen, D.Point mouse)
+        {
+            var now = DateTime.UtcNow;
+            if (now >= nextLook && now >= nextSensor)
+            {
+                nextSensor = now.AddMilliseconds(240);
+                nextLook = now.AddMilliseconds(1200);
+                var origin = new D.Point((int)x + size / 2, (int)y + size / 2);
+                var view = Crop(screen.Bounds, origin, LocalWidth, LocalHeight);
+                if (view.Width * 2 > screen.Bounds.Width || view.Height * 2 > screen.Bounds.Height)
+                    return rules.actions["still/idle"];
+                BorderHint edges;
+                try
+                {
+                    edges = ObservePatch(view);
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    nextLook = now.AddSeconds(5);
+                    tx = x;
+                    ty = y;
+                    return rules.actions["still/idle"];
+                }
+                catch (ExternalException)
+                {
+                    nextLook = now.AddSeconds(5);
+                    tx = x;
+                    ty = y;
+                    return rules.actions["still/idle"];
+                }
+                var visit = visited.Remember(origin, edges, now);
+                terrain = visit.count > 1 ? "revisit" : edges == BorderHint.None ? "open" : "edge";
+                var rule = rules.actions["explore/" + terrain];
+                var target = Destination(origin, screen.WorkingArea, mouse, now, edges, rule);
+                samples++;
+                var displays = F.Screen.AllScreens;
+                if (displays.Length > 1 && samples % (26 + id * 4) == 0)
+                {
+                    int index = Array.FindIndex(displays, d => d.DeviceName == screen.DeviceName);
+                    var next = displays[(index + 1) % displays.Length];
+                    if (!Full(next))
+                    {
+                        var bounds = next.WorkingArea;
+                        target = new D.Point(bounds.Left + bounds.Width * (id + 1) / 4, bounds.Top + bounds.Height / 2);
+                        x = target.X - size / 2;
+                        y = target.Y - size / 2;
+                        Place();
+                    }
+                }
+                tx = target.X - size / 2;
+                ty = target.Y - size / 2;
+            }
+            return rules.actions["explore/" + terrain];
+        }
+    }
+}

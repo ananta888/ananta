@@ -239,6 +239,7 @@ partial class Trio
     static void SelfTest()
     {
         TestSelection();
+        CheckExplore();
         CheckMotion();
         var rect = Crop(new D.Rectangle(-1920, 0, 1920, 1080), new D.Point(-1, 5), 640, 320);
         var list = new List<Pet.Word> { new Pet.Word { label = "Weiter", x = 85, y = 42, line = 1 },
@@ -292,6 +293,8 @@ partial class Trio
             add("Schnellanalyse", () => Quick(true));
             add("Großes Fenster", () => Open(0));
             add("Konfiguration", () => Open(2));
+            add(exploring ? "Erkundung beenden und Karte löschen" : "Erkundung für alle drei erlauben …",
+                ToggleExplore);
             add("Sichtfeld um mich zeigen", () => BeginScope(true));
             var styles = new MenuItem { Header = "Bewegung" };
             for (int k = 0; k < labels.Length; k++)
@@ -324,6 +327,7 @@ partial class Trio
             if (desk == null)
                 Build();
             HideQuick();
+            UpdateExploreInfo();
             tabs.SelectedIndex = tab;
             desk.Show();
             desk.WindowState = WindowState.Normal;
@@ -593,6 +597,7 @@ partial class Trio
             answer = Box(202, true);
             analysis.Children.Add(answer);
             var config = Tab("Konfiguration");
+            ExplorePanel(config);
             MotionPanel(config);
             config.Children.Add(Label("Sichtfeld · Breite × Höhe in Pixeln"));
             buttons = Row();

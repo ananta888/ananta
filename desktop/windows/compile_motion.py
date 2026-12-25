@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MODES = ("play", "follow", "predict", "lurk", "still")
 STATES = ("idle", "moving", "steady")
+EXPLORE_STATES = ("open", "edge", "revisit")
 
 
 def compile_motion() -> dict:
@@ -25,8 +26,8 @@ def compile_motion() -> dict:
             raise ValueError("Invalid desktop motion rule")
     backend = DslEvaluator()
     table = {}
-    for mode in MODES:
-        for state in STATES:
+    for mode in (*MODES, "explore"):
+        for state in EXPLORE_STATES if mode == "explore" else STATES:
             context = DecisionContext(source_surface="windows_snake", active_panel=mode, policy_state=state)
             matches = [result.action for rule in rules if (result := backend.evaluate(rule, context)).matched]
             if len(matches) != 1:

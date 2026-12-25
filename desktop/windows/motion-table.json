@@ -1,5 +1,20 @@
 {
   "actions": {
+    "explore/edge": {
+      "confidence": 0.8,
+      "kind": "lurk_near",
+      "max_step": 1
+    },
+    "explore/open": {
+      "confidence": 0.8,
+      "kind": "suggest_target",
+      "max_step": 2
+    },
+    "explore/revisit": {
+      "confidence": 0.8,
+      "kind": "fast_target",
+      "max_step": 3
+    },
     "follow/idle": {
       "confidence": 0.8,
       "kind": "smooth_follow",
