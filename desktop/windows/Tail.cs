@@ -211,6 +211,7 @@ partial class Trio
                 desk.Left = edge;
                 desk.Top = Math.Max(b.Top / scale, (b.Top + b.Height / 2) / scale - desk.ActualHeight / 2);
             }
+            DockBubble();
             React("idle");
             DrawTail(true);
             note.Text = "Klickvorschlag aus der Aufnahme: „" + choice.label + "“ · kein automatischer Klick.";

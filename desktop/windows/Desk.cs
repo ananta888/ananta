@@ -28,6 +28,9 @@ partial class Trio
     {
         Stop();
         hidden = !hidden;
+        if (hidden)
+            foreach (var p in pets)
+                p.HideQuick();
     }
     static Button Btn(string label, Action action)
     {
@@ -67,7 +70,9 @@ partial class Trio
         if (msg == 0x312)
         {
             handled = true;
-            if (key.ToInt32() == 81)
+            if (key.ToInt32() == 83 && following != null)
+                following.Quick(false);
+            else if (key.ToInt32() == 81)
                 ReadArea();
             else
                 Stop();
@@ -79,7 +84,9 @@ partial class Trio
         ClearTail();
         if (following == null)
             return;
+        DisableShortcut();
         following = null;
+        UnregisterHotKey(Handle(bar), 83);
         UnregisterHotKey(Handle(bar), 81);
         UnregisterHotKey(Handle(bar), 82);
         outline.Close();
@@ -217,6 +224,7 @@ partial class Trio
         {
             p.Build();
             p.CheckTail();
+            p.CheckQuick();
             p.desk.Close();
         }
     }
@@ -247,8 +255,9 @@ partial class Trio
                 it.Click += (s, e) => fn();
                 menu.Items.Add(it);
             };
-            add("Chat", () => Open(0));
-            add("Analyse", () => Open(1));
+            add("Schnellchat", () => Quick(false));
+            add("Schnellanalyse", () => Quick(true));
+            add("Großes Fenster", () => Open(0));
             add("Konfiguration", () => Open(2));
             add(following == this ? "Folgen beenden" : "Maus folgen", Follow);
             add(pinned ? "Freigeben" : "Fixieren", () =>
@@ -269,6 +278,7 @@ partial class Trio
             Stop();
             if (desk == null)
                 Build();
+            HideQuick();
             tabs.SelectedIndex = tab;
             desk.Show();
             desk.WindowState = WindowState.Normal;
@@ -287,8 +297,9 @@ partial class Trio
             outline.Height = area.Height / scale + 4;
             outline.Left = area.Left / scale - 2;
             outline.Top = area.Top / scale - 2;
-            tx = area.Right + size + 5 < b.Right ? area.Right + 5 : Math.Max(b.Left, area.Left - size - 5);
-            ty = Math.Max(b.Top, Math.Min(area.Bottom - size, b.Bottom - size));
+            int gap = (int)(28 * scale);
+            tx = point.X + size + gap < b.Right ? point.X + gap : Math.Max(b.Left, point.X - size - gap);
+            ty = Math.Max(b.Top, Math.Min(point.Y - size * .68, b.Bottom - size));
         }
         void Follow()
         {
@@ -315,6 +326,8 @@ partial class Trio
             foreach (var p in pets)
                 if (p.desk != null)
                     p.desk.Hide();
+            foreach (var p in pets)
+                p.HideQuick();
             aim = F.Cursor.Position;
             following = this;
             outline = new Window { Topmost = true,
@@ -327,7 +340,9 @@ partial class Trio
                                    Content = new Border { BorderBrush = Brushes.MediumSpringGreen,
                                                           BorderThickness = new Thickness(2) } };
             var row = Row();
-            row.Children.Add(Label(names[id] + "  ·  " + w + " × " + h + "  ·  Umschalt hält fest"));
+            row.Children.Add(Label(names[id] + "  ·  " + w + " × " + h));
+            var chatButton = Btn("Chat · Strg+Alt+C", () => Quick(false));
+            row.Children.Add(chatButton);
             var capture = Btn("Lesen  ·  Strg+Alt+L", ReadArea);
             row.Children.Add(capture);
             row.Children.Add(Btn("Einstellungen", () => Open(2)));
@@ -373,6 +388,9 @@ partial class Trio
             if (!RegisterHotKey(handle, 81, 0x4003, 0x4C))
                 capture.Content = "Lesen";
             RegisterHotKey(handle, 82, 0x4003, 0x58);
+            if (!RegisterHotKey(handle, 83, 0x4003, 0x43))
+                chatButton.Content = "Chat";
+            shortcutHandle = SetWindowsHookEx(14, shortcut, GetModuleHandle(null), 0);
         }
         TextBox Box(double heightValue, bool readOnly)
         {
@@ -625,7 +643,7 @@ partial class Trio
         }
         public async void Scan(D.Rectangle rect, string image)
         {
-            Open(1);
+            Quick(true, true);
             working = true;
             words.Clear();
             locate.IsEnabled = false;
@@ -653,8 +671,8 @@ partial class Trio
                     note.Text = "OCR nicht verfügbar. Ubuntu-Hub und Tesseract prüfen.";
                 }
                 locate.IsEnabled = words.Count > 0;
-                if (locate.IsEnabled && !hidden && !reading && following == null && desk.IsVisible &&
-                    tabs.SelectedIndex == 1)
+                if (locate.IsEnabled && !hidden && !reading && following == null &&
+                    ((desk.IsVisible && tabs.SelectedIndex == 1) || (Compact && quickAnalysis.IsVisible)))
                     Locate();
                 if (classify)
                 {

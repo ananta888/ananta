@@ -12,7 +12,9 @@ Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält a
 
 ## Klickziel und Schnellzugriff
 
-Halte **Strg** gedrückt, um die Schlange im Folgemodus zu erreichen. **Strg + Rechtsklick** auf die Figur oder ihre Folgeleiste öffnet direkt die Konfiguration. Die Leiste hat dafür auch eine Schaltfläche.
+Die Schlange folgt mit kleinem Abstand automatisch. Im Folgemodus öffnet **Strg + Rechtsklick an der aktuellen Mausposition** direkt die Konfiguration der aktiven Schlange. Du musst die Figur dafür nicht treffen. Nur im Folgemodus wird diese Kombination auch über anderen Programmen abgefangen. Außerhalb des Folgemodus funktioniert sie direkt auf der Schlange.
+
+**Strg + Alt + C** oder der Chat-Knopf in der Folgeleiste öffnet den Schnellchat. Ein Klick auf eine Figur öffnet ebenfalls die Sprechblase. Sie bleibt beim Schreiben stehen und zieht beim Verschieben der Figur mit. **Enter** sendet, **Umschalt + Enter** erzeugt einen Zeilenumbruch. **Strg + Alt + L** zeigt nach dem Lesen die kompakte Analyse. **↗** wechselt ins große Fenster mit Verlauf und Klickziel. **Esc** oder **×** schließt die Sprechblase und setzt das vorherige Folgen fort, sofern keine Anfrage mehr läuft. Bei belegten Tastenkürzeln verwende die Folgeleiste.
 
 Beim Folgen zeigt eine farbige Schwanzverlängerung auf den Mauszeiger. Erst nach **Lesen** sucht das Trio nach erkannten Beschriftungen im aufgenommenen Bereich. Ohne Vorgabe markiert die Schwanzspitze für neun Sekunden die dem Zeiger nächste bekannte Beschriftung wie „Weiter“ oder „Speichern“. Unter **Analyse → Klickziel** kannst du stattdessen den genauen Text eingeben und **Ziel zeigen** wählen. Das geht bis 45 Sekunden nach der Aufnahme. Bei Änderungen am Fenster erneut lesen.
 

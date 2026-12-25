@@ -197,12 +197,13 @@ partial class Trio
                     drag = false;
                     x = tx = win.Left * scale;
                     y = ty = win.Top * scale;
+                    DockBubble();
                     avoid = DateTime.Now.AddSeconds(3);
                     change = DateTime.Now.AddSeconds(45);
                 }
                 var end = F.Cursor.Position;
                 if (Math.Abs(start.X - end.X) + Math.Abs(start.Y - end.Y) < 5)
-                    Open(0);
+                    Quick(false);
             };
             win.MouseRightButtonUp += (o, e) =>
             {
@@ -215,7 +216,7 @@ partial class Trio
             win.MouseEnter += (o, e) =>
             {
                 picture.ToolTip = names[id] + " · " + roles[id] + "\n" + status +
-                                  "\nKlick · Chat    Rechtsklick · Aktionen\nStrg+Rechtsklick · Konfiguration";
+                                  "\nKlick · Schnellchat    Rechtsklick · Aktionen\nStrg+Rechtsklick · Konfiguration";
             };
             win.Closing += (o, e) =>
             {
@@ -283,6 +284,12 @@ partial class Trio
                         win.Show();
                     return;
                 }
+            }
+            if (Compact && !hidden && !reading)
+            {
+                if (!win.IsVisible)
+                    win.Show();
+                return;
             }
             if (drag || reading || menuOpen)
                 return;
@@ -384,7 +391,7 @@ partial class Trio
             foreach (var p in pets)
             {
                 var item = p;
-                Add(menu, names[p.id] + " · Chat", () => item.Open(0));
+                Add(menu, names[p.id] + " · Chat", () => item.Quick(false));
             }
             Add(menu, "Status anzeigen", () => tray.ShowBalloonTip(4000, "Ananta", status, F.ToolTipIcon.Info));
             Add(menu, "Alle ein- oder ausblenden", () => ToggleHidden());
@@ -400,6 +407,7 @@ partial class Trio
             Add(menu, "Beenden",
                 () =>
                 {
+                    DisableShortcut();
                     closing = true;
                     app.Shutdown();
                 });
@@ -430,6 +438,7 @@ partial class Trio
                         }
                         if (ticks == 45)
                         {
+                            DisableShortcut();
                             closing = true;
                             app.Shutdown();
                         }
