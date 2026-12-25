@@ -1,0 +1,138 @@
+:root {
+  color-scheme: dark;
+  font: 15px system-ui;
+  color: #eaf6ff;
+  background: #08161e;
+}
+body {
+  margin: 0 auto;
+  padding: 16px;
+  max-width: 900px;
+  background: radial-gradient(ellipse at 30% 0, #13443f, transparent 380px);
+}
+header,
+.row,
+form,
+nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0;
+}
+header strong {
+  letter-spacing: 3px;
+  color: #8ef1ca;
+}
+#status,
+small,
+#hint {
+  color: #aec8d4;
+  font-size: 12px;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  background: #1a3641;
+  border: 1px solid #33555f;
+  padding: 8px 11px;
+  border-radius: 12px;
+}
+input {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1;
+}
+button:disabled,
+input:disabled {
+  opacity: 0.42;
+}
+#stop {
+  background: #40252b;
+  color: #ffbbb2;
+}
+nav button {
+  flex: 1;
+  font-size: 14px;
+  padding: 4px 0 10px;
+}
+nav img {
+  display: block;
+  width: 90%;
+  max-width: 116px;
+  margin: auto;
+}
+[aria-pressed="true"] {
+  background: #184e43;
+  border-color: #76edbc;
+}
+section {
+  padding: 12px;
+  background: #112630;
+  border-radius: 18px;
+  margin: 16px 0;
+  border: 1px solid #223c46;
+}
+#screen {
+  position: relative;
+  background: #061118;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#empty {
+  text-align: center;
+  padding: 56px 10px;
+  color: #aac0ca;
+}
+#frame {
+  width: 100%;
+  vertical-align: middle;
+}
+#target {
+  width: 18px;
+  height: 18px;
+  position: absolute;
+  border: 3px solid #78ffbe;
+  box-shadow: 0 0 0 2px #001914;
+  border-radius: 100%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#send,
+#live,
+#click {
+  background: #72ebba;
+  color: #08261d;
+  font-weight: 650;
+}
+#hint {
+  padding-top: 10px;
+}
+main {
+  overflow: auto;
+  max-height: 30vh;
+}
+p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+p.user {
+  color: #8eebc1;
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  nav img {
+    display: none;
+  }
+  nav button {
+    padding: 4px;
+  }
+  header {
+    margin: 0;
+  }
+  section {
+    margin: 5px;
+  }
+}

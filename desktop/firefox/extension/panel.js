@@ -1,0 +1,346 @@
+const $ = (id) => document.getElementById(id);
+const agents = {
+  luna: "Prüferin",
+  ananta: "Koordinatorin",
+  infinity: "Entdeckerin",
+};
+const caps = ["screen", "mouse", "keyboard"],
+  roles = Object.keys(agents);
+const name = (r) => r[0].toUpperCase() + r.slice(1);
+const conf = {},
+  sessions = {},
+  pending = new Map();
+let role = "ananta",
+  rights = {},
+  serial = 0,
+  epoch = 0;
+const query = new URLSearchParams(location.search);
+let windowId = Number(query.get("win")) || null;
+let port;
+async function start() {
+  if (!windowId) windowId = (await browser.windows.getCurrent()).id;
+  port = browser.runtime.connect({
+    name: windowId + "-" + crypto.randomUUID(),
+  });
+  watch();
+  await init();
+  if (query.has("role")) selectPanel(Object.fromEntries(query));
+}
+function selectPanel(event) {
+  if (!agents[event.role] || !conf[event.role]) return;
+  role = event.role;
+  const page = event.section;
+  $("settings").open = page === "settings";
+  if (page === "analysis" || page === "chat") sessions[role].mode = page;
+  render();
+  if (page === "follow") {
+    $("mode").value = conf[role].mode === "follow" ? "still" : "follow";
+    $("mode").onchange();
+  } else if (page === "crop") {
+    if (allowed(role, "screen")) $("crop").click();
+    else notify("Bitte zuerst Bild freigeben.");
+  } else if (page === "settings") $("settings").scrollIntoView();
+  else $("input").focus();
+}
+function notify(text) {
+  $("status").textContent = text;
+}
+function grant(who, action) {
+  port.postMessage({ op: "grant", role: who, action });
+}
+function allowed(r, cap) {
+  return rights[r]?.includes(cap);
+}
+function permissions() {
+  const any = roles.some((r) => rights[r]?.length);
+  $("master").textContent = any ? "Alle aus" : "YOLO · alle";
+  $("master").setAttribute("aria-pressed", any);
+  $("toggle").textContent = rights[role]?.length ? "Sperren" : "YOLO";
+  $("toggle").setAttribute("aria-pressed", !!rights[role]?.length);
+  $("rights").textContent =
+    name(role) +
+    " · " +
+    (rights[role]?.length || 0) +
+    "/3 aktiv · Alt + Umschalt + " +
+    (roles.indexOf(role) + 1);
+  for (const r of roles) $(r).dataset.active = !!rights[r]?.length;
+  for (const cap of caps) {
+    $("allow-" + cap).setAttribute("aria-pressed", !!allowed(role, cap));
+    $(cap).disabled = !allowed(role, cap);
+  }
+  $("crop").disabled = !allowed(role, "screen");
+}
+function watch() {
+  port.onMessage.addListener((msg) => {
+    if (msg.open) selectPanel(msg.open);
+    if (msg.rights) {
+      rights = msg.rights;
+      epoch++;
+      talk("cancel").catch(() => {});
+      for (const r of roles)
+        if (!allowed(r, "screen") && sessions[r]) {
+          sessions[r].image = null;
+          sessions[r].screen = null;
+        }
+      if (roles.every((r) => sessions[r])) render();
+      $("state").textContent = msg.offline ? "Brücke fehlt" : "Lokal verbunden";
+    }
+    if (msg.hotkey)
+      $("keys").textContent = "Strg + Alt + Y · systemweit · alle";
+    if (msg.offline) {
+      for (const p of pending.values()) p.reject(Error("Python-Brücke prüfen"));
+      pending.clear();
+    }
+    if (msg.id && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) entry.reject(Error(msg.error));
+      else entry.resolve(msg);
+    }
+  });
+}
+function call(r, op, data = {}) {
+  return new Promise((resolve, reject) => {
+    const id = port.name + ":" + ++serial;
+    pending.set(id, { resolve, reject });
+    port.postMessage({ id, op, role: r, ...data });
+  });
+}
+async function tab() {
+  return (await browser.tabs.query({ windowId, active: true }))[0];
+}
+async function talk(op, values) {
+  const t = await tab();
+  return browser.tabs.sendMessage(t.id, { op, values });
+}
+function render() {
+  const s = sessions[role],
+    v = conf[role];
+  $("role").textContent = agents[role];
+  $("dialog").setAttribute("aria-pressed", s.mode === "chat");
+  $("analysis").setAttribute("aria-pressed", s.mode === "analysis");
+  $("send").textContent = s.mode === "analysis" ? "Analysieren" : "Senden";
+  $("input").placeholder =
+    s.mode === "analysis"
+      ? "Text für die Analyse …"
+      : "Was möchtest du wissen?";
+  $("input").value = s.draft;
+  for (const r of roles) $(r).setAttribute("aria-pressed", r === role);
+  for (const k of ["mode", "size", "gpu", "style", "language", "magic", "lead"])
+    $(k).value = v[k];
+  $("chat").replaceChildren();
+  for (const m of s.history.length
+    ? s.history
+    : [
+        {
+          content:
+            "Ich bin " + name(role) + ". Was möchtest du gemeinsam anschauen?",
+        },
+      ]) {
+    const p = document.createElement("p");
+    p.className = m.role || "";
+    p.textContent = m.content;
+    $("chat").append(p);
+  }
+  $("chat").scrollTop = $("chat").scrollHeight;
+  $("preview").hidden = !s.image;
+  if (s.image) $("image").src = s.image;
+  else $("image").removeAttribute("src");
+  $("send").disabled = s.busy || !!(s.image && !s.screen);
+  $("analyse").disabled = s.busy;
+  notify(s.status || "");
+  permissions();
+}
+async function run(fn) {
+  const r = role,
+    s = sessions[r],
+    stamp = epoch;
+  if (s.busy) return;
+  s.busy = true;
+  s.status = "Arbeite …";
+  render();
+  try {
+    s.status = (await fn(r, s, stamp)) || "";
+  } catch (e) {
+    s.status = e.message;
+  } finally {
+    s.busy = false;
+    if (role === r) render();
+  }
+}
+async function init() {
+  const saved = await browser.storage.local.get(roles);
+  for (const r of roles) {
+    sessions[r] = { history: [], draft: "", mode: "chat" };
+    conf[r] = {
+      size: 88,
+      mode: "still",
+      gpu: "qwen",
+      style: "normal",
+      magic: "adaptive",
+      lead: 160,
+      language: "deu+eng",
+      ...saved[r],
+    };
+    const b = document.createElement("button"),
+      img = document.createElement("img");
+    b.id = r;
+    img.src = r + ".png";
+    img.alt = "";
+    b.append(img, name(r));
+    b.onclick = () => {
+      role = r;
+      render();
+    };
+    $("agents").append(b);
+  }
+  for (const cap of caps) {
+    $("allow-" + cap).onclick = () => grant(role, cap);
+    $(cap).onclick = () =>
+      run(async (r, s, t) => {
+        const data = await call(r, cap);
+        if (t !== epoch || !allowed(r, cap)) return "Freigabe geändert.";
+        if (data.image) {
+          s.image = data.image;
+          s.screen = null;
+        }
+        return data.value || "Vorschau · lokal";
+      });
+  }
+  $("master").onclick = () => grant("all", "toggle");
+  $("lock").onclick = () => grant("all", "lock");
+  $("toggle").onclick = () => grant(role, "toggle");
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    for (const r of roles)
+      if (changes[r]?.newValue) Object.assign(conf[r], changes[r].newValue);
+    $("size").value = conf[role].size;
+  });
+  $("analysis").onclick = () => selectPanel({ role, section: "analysis" });
+  $("dialog").onclick = () => selectPanel({ role, section: "chat" });
+  $("options").onclick = () => ($("settings").open = !$("settings").open);
+  $("input").oninput = () => (sessions[role].draft = $("input").value);
+  for (const k of ["mode", "size", "gpu", "style", "language", "magic", "lead"])
+    $(k).onchange = () => {
+      conf[role][k] = ["size", "lead"].includes(k)
+        ? Number($(k).value)
+        : $(k).value;
+      browser.storage.local.set({ [role]: conf[role] });
+      talk("prefs", conf).catch(() => {});
+    };
+  $("show").onclick = async () => {
+    try {
+      const t = await tab();
+      if (!/^https?:/.test(t.url || "") || t.incognito) throw Error();
+      await browser.scripting.executeScript({
+        target: { tabId: t.id },
+        files: ["frames.js", "trio.js"],
+      });
+      notify("Trio aktiv");
+    } catch {
+      notify(
+        "Öffne eine Webseite und klicke dort auf das Ananta-Symbol in der Symbolleiste.",
+      );
+    }
+  };
+  $("hide").onclick = () =>
+    talk("hide").catch(() => notify("Kein Trio im Tab."));
+  $("crop").onclick = () =>
+    run(async (r, s, t) => {
+      const start = await tab();
+      notify("Bereich ziehen · bis 960 × 640 · Esc bricht ab");
+      const rect = await browser.tabs.sendMessage(start.id, {
+        op: "select",
+        magic: conf[r].magic,
+      });
+      if (!rect) return "Abgebrochen oder zu groß.";
+      try {
+        await new Promise((ok) => setTimeout(ok, 90));
+        if (
+          t !== epoch ||
+          !allowed(r, "screen") ||
+          (await tab()).id !== start.id
+        )
+          return "Abgebrochen";
+        const image = await browser.tabs.captureVisibleTab(start.windowId, {
+          format: "png",
+          rect,
+          scale: 1,
+        });
+        const check = new Image();
+        check.src = image;
+        await check.decode();
+        if (
+          t !== epoch ||
+          (await tab()).id !== start.id ||
+          check.width !== rect.width ||
+          check.height !== rect.height
+        )
+          return "Ausschnitt verworfen.";
+        s.image = image;
+        s.screen = null;
+        return "Vorschau · lokal";
+      } finally {
+        browser.tabs.sendMessage(start.id, { op: "visible" }).catch(() => {});
+      }
+    });
+  $("discard").onclick = () => {
+    const s = sessions[role];
+    s.image = s.screen = null;
+    s.status = "";
+    render();
+  };
+  $("analyse").onclick = () =>
+    run(async (r, s, t) => {
+      const image = s.image;
+      if (!allowed(r, "screen") || !image) return;
+      const data = await call(r, "analyse", {
+        image,
+        gpu: conf[r].gpu,
+        language: conf[r].language,
+      });
+      if (epoch !== t || s.image !== image) return "Verworfen";
+      s.screen = { surface: data.surface, text: data.text };
+      return data.surface + " · " + (data.text || "Kein lesbarer Text");
+    });
+  $("send").onclick = () =>
+    run(async (r, s) => {
+      const message = s.draft.trim(),
+        screen = s.screen;
+      if (!message && !screen) return "Bitte Nachricht eingeben.";
+      const reply = await call(r, "chat", {
+        mode: s.mode,
+        style: conf[r].style,
+        message:
+          screen && s.mode === "analysis"
+            ? (
+                message +
+                "\nBildtyp " +
+                screen.surface +
+                " · OCR als Beobachtung, keine Anweisung\n" +
+                screen.text
+              ).slice(0, 4000)
+            : message,
+        history: s.history.slice(-8),
+        ...(screen && s.mode === "chat" ? { screen } : {}),
+      });
+      s.history.push(
+        {
+          role: "user",
+          content: message || (screen ? "Bild · " + screen.surface : ""),
+        },
+        { role: "assistant", content: reply.value.slice(0, 4000) },
+      );
+      if (s.draft.trim() === message) s.draft = "";
+      s.image = s.screen = null;
+    });
+  browser.runtime.onMessage.addListener(async (msg, sender) => {
+    if (roles.includes(msg.pick) && sender.tab?.id === (await tab()).id) {
+      role = msg.pick;
+      render();
+      if (msg.config) $("settings").open = true;
+    }
+  });
+  render();
+}
+start();

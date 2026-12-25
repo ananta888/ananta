@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "Ananta Trio",
+  "description": "Luna, Ananta und Infinity im aktiven Tab und der Firefox-Seitenleiste.",
+  "version": "0.2.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "trio@ananta.local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging"],
+  "incognito": "not_allowed",
+  "action": {
+    "default_title": "Trio in diesem Tab öffnen",
+    "default_icon": "ananta.png"
+  },
+  "icons": {
+    "96": "ananta.png"
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "sidebar_action": {
+    "default_title": "Ananta Trio",
+    "default_panel": "panel.html",
+    "open_at_install": false
+  },
+  "commands": {
+    "all": {
+      "suggested_key": {
+        "default": "Alt+Shift+Y"
+      },
+      "description": "All · Freigaben umschalten"
+    },
+    "luna": {
+      "suggested_key": {
+        "default": "Alt+Shift+1"
+      },
+      "description": "Luna · Freigaben umschalten"
+    },
+    "ananta": {
+      "suggested_key": {
+        "default": "Alt+Shift+2"
+      },
+      "description": "Ananta · Freigaben umschalten"
+    },
+    "infinity": {
+      "suggested_key": {
+        "default": "Alt+Shift+3"
+      },
+      "description": "Infinity · Freigaben umschalten"
+    }
+  }
+}

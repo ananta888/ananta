@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="panel.css" />
+    <title>Ananta Trio</title>
+  </head>
+  <body>
+    <header><b>ANANTA</b><span id="state">Verbinde …</span></header>
+    <div class="row">
+      <button id="master">YOLO · alle</button
+      ><button id="lock">Alle sperren</button>
+    </div>
+    <small id="keys">Alt + Umschalt + Y · alle</small>
+    <nav id="agents"></nav>
+    <div class="row">
+      <button id="toggle">YOLO</button><button id="allow-screen">Bild</button
+      ><button id="allow-mouse">Maus</button
+      ><button id="allow-keyboard">Tasten</button>
+    </div>
+    <small id="rights"></small>
+    <section id="profile">
+      <strong id="role"></strong><button id="options">Einstellungen</button>
+    </section>
+    <div class="row">
+      <button id="show">Im Tab zeigen</button
+      ><button id="hide">Ausblenden</button>
+    </div>
+    <details id="settings">
+      <summary>Darstellung &amp; Vision</summary>
+      <label
+        >Größe<input id="size" type="range" min="48" max="192" step="8"
+      /></label>
+      <label
+        >Bewegung<select id="mode">
+          <option value="still">Ruhig</option>
+          <option value="play">Spielerisch</option>
+          <option value="follow">Maus folgen</option>
+          <option value="predict">Vorhersage</option>
+          <option value="lurk">Lauern</option>
+        </select></label
+      >
+      <label
+        >Magische Auswahl<select id="magic">
+          <option value="adaptive">Adaptiv</option>
+          <option value="block">Textblock</option>
+          <option value="border">Rahmen</option>
+          <option value="line">Zeile</option>
+          <option value="raw">Original</option>
+        </select></label
+      >
+      <label
+        >Vorlauf (ms)<input id="lead" type="range" min="60" max="320" step="10"
+      /></label>
+      <label
+        >Antwortlänge<select id="style">
+          <option value="brief">Kurz</option>
+          <option value="normal">Normal</option>
+          <option value="deep">Ausführlich</option>
+        </select></label
+      >
+      <label
+        >OCR-Sprache<select id="language">
+          <option value="deu+eng">DE + EN</option>
+          <option value="deu">Deutsch</option>
+          <option value="eng">Englisch</option>
+        </select></label
+      >
+      <label
+        >Bildmodell · Windows<select id="gpu">
+          <option value="qwen">Qwen3-VL</option>
+          <option value="inkling">Inkling 2 Mini</option>
+        </select></label
+      >
+      <small>macOS verwendet das Vision-Modell des lokalen Hubs.</small>
+    </details>
+    <div class="row">
+      <button id="dialog">Chat</button><button id="analysis">Analyse</button>
+    </div>
+    <main id="chat" aria-live="polite"></main>
+    <section id="preview" hidden>
+      <img id="image" alt="Gewählter Ausschnitt" />
+      <div class="row">
+        <button id="analyse">OCR + Vision</button
+        ><button id="discard">Verwerfen</button>
+      </div>
+    </section>
+    <div id="status" role="status"></div>
+    <textarea
+      id="input"
+      rows="3"
+      maxlength="4000"
+      placeholder="Was möchtest du wissen?"
+    ></textarea>
+    <div class="row">
+      <button id="crop">Ausschnitt</button><button id="send">Senden</button>
+    </div>
+    <small
+      >Nur „Senden“ übermittelt Chat und geprüften Bildtext an den
+      konfigurierten Hub. Er kann externe Modelle verwenden.</small
+    >
+    <details>
+      <summary>Desktop · Aktionen</summary>
+      <p>
+        Rechte gelten bis zur Sperre oder zum Schließen der letzten
+        Seitenleiste. Wähle das Ziel auf dem Hauptbildschirm. Bei Texteingabe
+        hast du vier Sekunden, um das Zielfeld zu fokussieren.
+      </p>
+      <button id="screen">Bildschirmbereich wählen</button
+      ><button id="mouse">Einmal klicken</button
+      ><button id="keyboard">Text eingeben</button>
+    </details>
+    <script src="panel.js"></script>
+  </body>
+</html>

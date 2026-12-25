@@ -1,0 +1,26 @@
+# Ananta Trio für Firefox und das Handy
+
+Im Repository-Stamm erstellt `python3 desktop/firefox/package.py /pfad/zur/ausgabe` ein Paket mit den vorhandenen Animationen, der Erweiterung und den Python-Modulen für die lokale Anbindung. Als Ziel ein separates Verzeichnis außerhalb des Checkouts wählen.
+
+## Firefox
+
+In Firefox ab 140 unter `about:debugging#/runtime/this-firefox` über **Temporäres Add-on laden** die Datei extension/manifest.json wählen. Alternativ AnantaTrio.xpi als ZIP mit der Endung .zip laden. Eine alte temporäre Version vorher entfernen. Firefox entfernt temporäre Erweiterungen beim Neustart. Für die dauerhafte Installation ist eine [Mozilla-Signatur](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/) erforderlich.
+
+Auf einer normalen HTTP- oder HTTPS-Seite das Ananta-Symbol anklicken. Die Figuren lassen sich ziehen. Rechtsklick öffnet das Menü der Figur. Strg + Rechtsklick führt direkt zur Konfiguration. Strg + Mausrad passt die Größe an. Für die magische Auswahl wertet Firefox die sichtbare Geometrie der Webseite aus. Umschalt beim Ziehen behält den eigenen Rahmen. Chat und Analyse verwenden den konfigurierten Hub. Er kann externe Anbieter einsetzen. Prüfe den Text vor dem Senden.
+
+Die Seitenleiste verwaltet die Rechte der Firefox-Sitzung. Alt + Umschalt + 1, 2 oder 3 schaltet Luna, Ananta oder Infinity um. Alt + Umschalt + Y schaltet alle. Unter Windows ist bei erfolgreicher Registrierung auch Strg + Alt + Y systemweit verfügbar. Bei aktiven Rechten sperrt der gemeinsame Schalter alle. Wenn alle gesperrt sind, gibt er alle frei. Nach dem Schließen des letzten Panels verfallen die Rechte. Das eigenständige Windows-Trio und die Handykopplung haben getrennte Freigaben.
+
+## Lokale Anbindung
+
+Eine eigene Python-3.12-Umgebung mit Tk und Pillow anlegen und mit ihrem Interpreter im Ausgabeverzeichnis `python install.py` ausführen. Die Registrierung erfolgt pro Benutzer und erlaubt ausschließlich die Erweiterung trio@ananta.local. Unter Windows ist das eingerichtete Ubuntu-Profil aus [der Desktop-Anleitung](../windows/README.md) erforderlich. Auf macOS zusätzlich pyobjc-framework-Quartz installieren, den lokalen Hub auf 127.0.0.1:5000 bereitstellen und das private Token mit Modus 600 in ~/.local/state/ananta/trio/user-token hinterlegen. Bildschirmaufnahme und Bedienungshilfen werden vom Betriebssystem kontrolliert. Der macOS-Adapter ist experimentell.
+
+## Windows und Android
+
+Für die optionale Handykopplung in der Python-Umgebung zusätzlich Flask 3.1, Waitress 3 und qrcode 8 installieren. Im Ausgabeverzeichnis `pythonw mobile_host.py` starten. Die vollständige Ausgabe einschließlich mobile/ muss zusammenbleiben.
+
+1. Laptop und genau ein Android-Gerät müssen im gleichen privaten Tailscale-Netz online sein. Am Laptop **Handy koppeln** wählen. Der Controller startet [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) im Vordergrund auf Port 9486. Die lokale Anwendung lauscht nur auf einer zufälligen Loopback-Adresse unter 127.0.0.1. Die HTTP-Verbindung verwendet die Verschlüsselung des Tailscale-Tunnels. Kein Funnel, keine Router-Portfreigabe. Bei direktem Betrieb hinter anderen Proxys gelten die Vertrauensannahmen für die Weiterleitungsheader nicht.
+2. Den QR-Code innerhalb von fünf Minuten mit dem eigenen Handy scannen. Der einmalige Code wird im URL-Fragment transportiert und beim Öffnen entfernt. Der Sitzungsschlüssel bleibt im Tab-Speicher. Den Code nicht weitergeben. Bei Verbindungsverlust denselben Tab erneut aufrufen.
+3. Am Laptop die gewünschten Rechte je Schlange aktivieren. Am Handy eine Schlange wählen und die Vorschau starten. Das Bild geht an den gekoppelten Browser. Der Chat erhält nur die manuell eingegebenen Nachrichten. Ein Klick erfordert eine Zielmarkierung und die Taste **Markierung anklicken**. **Tippen** schreibt druckbaren Text ins aktive Fenster. Keine Passwörter eingeben.
+4. Zum Beenden **Trennen** oder am Laptop **Verbindung beenden und sperren** wählen. Nach spätestens acht Stunden verfällt die Sitzung. Der Laptop muss für die Bedienung wach und entsperrt bleiben. Es gibt keinen Zugriff auf den Sperrbildschirm.
+
+Die mobile Kopplung wurde mit simuliertem Proxy, Testbild und simulierten Eingaben überprüft. Für den Einsatz auf echter Hardware müssen die lokale Tailscale-Konfiguration und die Weiterleitungsheader passen.

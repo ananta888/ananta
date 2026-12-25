@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ananta · Mobil</title>
+    <link rel="stylesheet" href="mobile.css" />
+  </head>
+  <body>
+    <header>
+      <strong>ANANTA</strong><span id="status">Kopplung …</span
+      ><button id="stop" disabled>Trennen</button>
+    </header>
+    <nav id="pets"></nav>
+    <section>
+      <div class="row">
+        <b>Hauptbildschirm</b
+        ><button id="live" disabled>Vorschau starten</button>
+      </div>
+      <div id="screen">
+        <div id="empty">Bild am Laptop freigeben</div>
+        <img id="frame" hidden alt="Hauptbildschirm" />
+        <div id="target" hidden></div>
+      </div>
+      <div id="hint">Zum Zoomen zwei Finger verwenden.</div>
+      <div class="row">
+        <button id="click" disabled>Markierung anklicken</button
+        ><button id="pause" disabled>Bild aus</button>
+      </div>
+      <form id="typing">
+        <input
+          id="text"
+          maxlength="240"
+          placeholder="Text ins aktive Laptopfeld"
+          autocomplete="off"
+          disabled
+        /><button id="type" disabled>Tippen</button>
+      </form>
+    </section>
+    <section>
+      <b id="heading">Chat</b>
+      <main id="messages" aria-live="polite"></main>
+      <form id="chat">
+        <input
+          id="prompt"
+          placeholder="Nachricht an die Schlange"
+          maxlength="2000"
+          autocomplete="off"
+        /><button id="send" disabled>Senden</button>
+      </form>
+      <small
+        >Der konfigurierte Hub kann externe Modelle verwenden. Das
+        Bildschirmbild bleibt außerhalb des Chats.</small
+      >
+    </section>
+    <script src="mobile.js"></script>
+  </body>
+</html>
