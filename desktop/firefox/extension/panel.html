@@ -127,17 +127,21 @@
         >Die Erkundung startest du am Desktop. Externe Modelle können Kosten
         verursachen. Die Kopplung teilt keine Freigaben.</small
       >
-      <small>llama.cpp bevorzugt die Radeon. Basalt benötigt eine aktive RTX-Sitzung in Dockweave. macOS verwendet das Vision-Modell des lokalen Hubs.</small>
+      <small
+        >llama.cpp bevorzugt die Radeon. Basalt benötigt eine aktive RTX-Sitzung
+        in Dockweave. macOS verwendet das Vision-Modell des lokalen Hubs.</small
+      >
     </details>
     <div class="row">
       <button id="dialog">Chat</button><button id="analysis">Analyse</button>
     </div>
     <main id="chat" aria-live="polite"></main>
     <section id="preview" hidden>
+      <small>Lokaler Bildchat · Das Bild bleibt für Rückfragen aktiv.</small>
       <img id="image" alt="Gewählter Ausschnitt" />
       <div class="row">
         <button id="analyse">OCR + Vision</button
-        ><button id="discard">Verwerfen</button>
+        ><button id="discard">Bild entfernen</button>
       </div>
     </section>
     <div class="row">

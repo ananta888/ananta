@@ -207,6 +207,16 @@ def vision_decision():
     elif runner != "llama.cpp":
         return _error(422, "vision_decision.unknown_runner", "Unknown vision runner")
     config = runtime.provider.config
+    if body.get("local_only") is True:
+        from dataclasses import replace
+
+        from agent.services.trio_picture import LOCAL_URL
+        from agent.services.vision_decision_escalation_executor import VisionEscalationExecutor
+
+        if task_id != "screen-region-v1" or (runner != "basalt" and config.url.rstrip("/") != LOCAL_URL):
+            return _error(403, "vision_decision.local_required", "Local screen classification required")
+        # No chat/larger-model escalation can receive an attached screenshot.
+        runtime = replace(runtime, escalations=VisionEscalationExecutor(tickets=runtime.escalations.tickets))
     principal = _principal()
     try:
         deadline = _deadline_seconds()

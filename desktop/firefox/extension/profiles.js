@@ -98,6 +98,13 @@ function applySnapshot(snapshot) {
       localHistory[r] = sessions[r].history;
       localPrefs[r] = conf[r];
     }
+    if (
+      (links[r] || null) !== (profile?.generation || null) &&
+      sessions[r].image
+    ) {
+      sessions[r].image = sessions[r].screen = null;
+      if (role === r) redraw = true;
+    }
     links[r] = profile?.generation || null;
     conf[r] = profile ? decodePrefs(profile.values) : localPrefs[r];
     sessions[r].history = profile ? profile.history : localHistory[r];

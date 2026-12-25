@@ -24,7 +24,7 @@ def handle(request, hub, desktop):
     if op == "chat":
         body = {key: request[key] for key in ("message", "history", "mode", "screen", "style") if key in request}
         return hub(op, role, body)
-    if op != "analyse" or request.get("gpu") not in ("qwen", "inkling", "qwen4", "basalt"):
+    if op not in ("analyse", "picture") or request.get("gpu") not in ("qwen", "inkling", "qwen4", "basalt"):
         raise ValueError("Unbekannte Aktion")
     from PIL import Image
 
@@ -36,6 +36,18 @@ def handle(request, hub, desktop):
         if im.format != "PNG" or im.width > 960 or im.height > 640:
             raise ValueError("Ausschnitt zu groß")
         im.verify()
+    if op == "picture":
+        body = {key: request[key] for key in ("image", "gpu", "message", "screen", "history", "mode", "style")}
+        result = hub("picture", role, body)
+        if result.get("picture") is not True or not result.get("value"):
+            return {
+                "error": {
+                    "vision_busy": "Bildmodell belegt",
+                    "vision_memory": "Zu wenig Speicher",
+                    "basalt_offline": "Basalt nicht verfügbar",
+                }.get(result.get("error"), "Lokaler Bildchat fehlgeschlagen. Bild bleibt angehängt.")
+            }
+        return result
     lang = request.get("language", "deu+eng")
     if lang not in ("deu", "eng", "deu+eng"):
         raise ValueError()

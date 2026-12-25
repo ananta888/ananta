@@ -22,12 +22,15 @@ def call():
     path = "/api/chat/trio/" + role
     if req["op"] == "ocr":
         path += "/ocr"
-    elif req["op"] == "vision":
+    elif req["op"] in ("vision", "picture"):
         gpu = body.get("gpu", "qwen")
         if gpu not in ("qwen", "inkling", "qwen4", "basalt"):
             raise ValueError()
-        path = "/v1/vision/decision"
-        body = {"task": "screen-region-v1", "images": [body["image"]]}
+        if req["op"] == "picture":
+            path += "/picture"
+        else:
+            path = "/v1/vision/decision"
+            body = {"task": "screen-region-v1", "images": [body["image"]], "local_only": True}
     elif req["op"] != "chat":
         raise ValueError()
     hub = "http://127.0.0.1:5000"
@@ -62,17 +65,18 @@ def call():
                 hub + path,
                 json=body,
                 headers={"Authorization": "Bearer " + token},
-                timeout=155 if req["op"] == "vision" else 60,
+                timeout=195 if req["op"] in ("picture", "vision") else 60,
                 allow_redirects=False,
             )
 
-        if req["op"] == "vision" and gpu == "basalt":
-            path += "/basalt"
+        if req["op"] in ("picture", "vision") and gpu == "basalt":
+            if req["op"] == "vision":
+                path += "/basalt"
             res = send()
             if res.status_code != 200:
                 return {"error": "basalt_offline"}
             runtime = {"model": "qwen4-basalt", "mode": "basalt"}
-        elif req["op"] == "vision":
+        elif req["op"] in ("vision", "picture"):
             if not starter.is_file():
                 raise ValueError("local GPU service missing")
             with (profile / "vision.lock").open("a") as lock:
@@ -96,6 +100,10 @@ def call():
             return {"error": str(res.status_code)}
         result = res.json()
         data = result.get("data", result)
+        if req["op"] == "picture":
+            if data.get("picture") is not True:
+                return {"error": "local_image_unavailable"}
+            return {"value": data["reply"], "picture": True, **runtime}
         if req["op"] == "vision":
             if gpu == "basalt":
                 source = data.get("provenance", {})

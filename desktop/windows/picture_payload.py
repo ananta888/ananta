@@ -1,0 +1,42 @@
+"""Rebuild only plain text and inline PNG content before forwarding to a local vision runner."""
+
+import base64
+
+PREFIX = "data:image/png;base64,"
+
+
+def chat_payload(payload, basalt=False):
+    turns = payload["messages"]
+    if not 2 <= len(turns) <= 6 or turns[0]["role"] != "system" or turns[-1]["role"] != "user":
+        raise ValueError()
+    clean = []
+    for i, turn in enumerate(turns[:-1]):
+        role, text = turn["role"], turn["content"]
+        if (i and role not in ("assistant", "user")) or not isinstance(text, str) or len(text) > 4000:
+            raise ValueError()
+        clean.append({"role": role, "content": text})
+    image, prompt = turns[-1]["content"]
+    url = image["image_url"]["url"]
+    if (
+        not isinstance(url, str)
+        or not url.startswith(PREFIX)
+        or not base64.b64decode(url[len(PREFIX) :], validate=True).startswith(b"\x89PNG\r\n\x1a\n")
+        or not isinstance(prompt["text"], str)
+        or len(prompt["text"]) > 9000
+    ):
+        raise ValueError()
+    clean.append(
+        {
+            "role": "user",
+            "content": [{"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": prompt["text"]}],
+        }
+    )
+    limit = payload["max_tokens"]
+    if type(limit) is not int or not 1 <= limit <= 384:
+        raise ValueError()
+    options = (
+        {"model": "qwen4-basalt", "thinking": False}
+        if basalt
+        else {"cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}}
+    )
+    return dict(messages=clean, temperature=0.1, stream=False, max_tokens=limit, **options)

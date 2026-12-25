@@ -285,3 +285,54 @@ def _ocr_layout(tsv: bytes, factor: int) -> dict:
         "words": [w for w in words if w["line"] in keep],
         "raw": raw,
     }
+
+
+@chat_bp.post("/trio/<name>/picture")
+@check_user_auth
+def trio_picture(name: str):
+    """The image path must never fall back to the text chat backend."""
+    from agent.routes.vision_decision import _enforce, _runtime_or_response
+    from agent.services import trio_picture as pictures
+    from agent.services.vision_decision_provider import ImageRejected
+
+    if not _chat_workflow_principal():
+        return jsonify(error="forbidden"), 403
+    if name not in _ROLES:
+        return jsonify(error="unknown_role"), 404
+    denied = _enforce("decide")
+    if denied:
+        return denied
+    runtime, _ = _runtime_or_response()
+    if not runtime:
+        return jsonify(error="local_vision_disabled"), 503
+    if not request.content_length or request.content_length > 8_500_000:
+        return jsonify(error="invalid_size"), 413
+    data = request.get_json(silent=True)
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"gpu", "image", "screen", "message", "history", "mode", "style"}
+        or data["gpu"] not in pictures.PROFILES
+        or not _valid_screen(data["screen"])
+        or not isinstance(data["message"], str)
+        or len(data["message"]) > 4000
+        or not _valid_history(data["history"])
+        or data["mode"] not in ("chat", "analysis")
+        or not isinstance(data["style"], str)
+        or data["style"] not in _STYLES
+    ):
+        return jsonify(error="invalid_picture"), 400
+    if not _LIMIT.acquire(blocking=False):
+        return jsonify(error="trio_busy"), 429
+    try:
+        if not _legible(data["screen"]["text"]):
+            data["screen"]["text"] = ""
+        reply = pictures.local_reply(data, _ROLES[name], _STYLES[data["style"]], runtime.provider.config)
+        return jsonify(status="success", data={"reply": reply, "agent": name, "picture": True})
+    except (ValueError, ImageRejected):
+        return jsonify(error="invalid_image"), 400
+    except PermissionError:
+        return jsonify(error="local_vision_policy"), 403
+    except OSError:
+        return jsonify(error="local_vision_unavailable"), 503
+    finally:
+        _LIMIT.release()

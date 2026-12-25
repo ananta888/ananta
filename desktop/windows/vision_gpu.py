@@ -133,7 +133,7 @@ def windows(profile):
             data=content,
             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
         )
-        with opener.open(req, timeout=145 if content else 2) as result:
+        with opener.open(req, timeout=180 if content else 2) as result:
             return result.read()
 
     args = [
@@ -193,7 +193,9 @@ def windows(profile):
             print(mode, flush=True)
             for request in sys.stdin.buffer:
                 try:
-                    data = fetch("v1/decision", base64.b64decode(request))
+                    prefix, encoded = request.split(b" ", 1)
+                    route = "v1/chat/completions" if prefix == b"picture" else "v1/decision"
+                    data = fetch(route, base64.b64decode(encoded))
                     print(base64.b64encode(data).decode(), flush=True)
                 except OSError:
                     print("error", flush=True)
@@ -223,7 +225,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, json.dumps({"status": "ok", "gpu": self.server.profile, "mode": self.server.mode}).encode())
 
     def do_POST(self):
-        if self.path != "/v1/decision" or not hmac.compare_digest(
+        if self.path not in ("/v1/decision", "/v1/trio/picture") or not hmac.compare_digest(
             self.headers.get("Authorization", ""), "Bearer " + os.environ["LLAMA_API_KEY"]
         ):
             return self.send(403)
@@ -233,8 +235,23 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length)
         if len(body) != length:
             return self.send(400)
+        prefix = b"decision "
+        if self.path == "/v1/trio/picture":
+            from picture_payload import chat_payload
+
+            try:
+                request = json.loads(body)
+                if request["profile"] != self.server.profile:
+                    return self.send(409)
+                payload = chat_payload(request["payload"])
+                if self.server.mode == "cpu":
+                    payload["max_tokens"] = min(64, payload["max_tokens"])
+                body = json.dumps(payload).encode()
+                prefix = b"picture "
+            except (TypeError, KeyError, ValueError, IndexError):
+                return self.send(400)
         p = self.server.worker
-        p.stdin.write(base64.b64encode(body) + b"\n")
+        p.stdin.write(prefix + base64.b64encode(body) + b"\n")
         p.stdin.flush()
         result = p.stdout.readline().strip()
         if not result or result == b"error":

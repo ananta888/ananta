@@ -18,7 +18,7 @@ def hub(op, role, body):
             ["wsl.exe", "-d", "Ubuntu", "--cd", "~", "--exec", "python3", ".local/state/ananta/trio/bridge.py"],
             input=payload,
             capture_output=True,
-            timeout=240 if op == "vision" else 125,
+            timeout=280 if op == "picture" else 240 if op == "vision" else 125,
             check=True,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
@@ -28,11 +28,13 @@ def hub(op, role, body):
         raise PermissionError()
     token = tokenfile.read_text().strip()
     path = "/api/chat/trio/" + role
-    if op == "ocr":
+    if op == "picture":
+        path += "/picture"
+    elif op == "ocr":
         path += "/ocr"
     elif op == "vision":
         path = "/v1/vision/decision"
-        body = {"task": "screen-region-v1", "images": [body["image"]]}
+        body = {"task": "screen-region-v1", "images": [body["image"]], "local_only": True}
     req = urllib.request.Request(
         "http://127.0.0.1:5000" + path,
         data=json.dumps(body).encode(),
@@ -46,6 +48,8 @@ def hub(op, role, body):
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly()).open(req, timeout=90) as res:
             data = json.load(res)["data"]
+        if op == "picture":
+            return {"value": data["reply"], "picture": data.get("picture") is True, "mode": "local"}
         if op == "vision":
             field = data["fields"]["surface"]
             return {"value": field["value"] if field.get("hub_action") in ("confirm", "act") else ""}
@@ -124,7 +128,7 @@ class Session:
     def process(self, msg):
         key = msg.pop("id", None)
         try:
-            if msg.get("op") == "analyse" and not self.grants.permits(msg.get("role"), "screen"):
+            if msg.get("op") in ("analyse", "picture") and not self.grants.permits(msg.get("role"), "screen"):
                 raise PermissionError()
             if msg.get("op") == "desktop":
                 answer = exchange(msg)

@@ -12,7 +12,9 @@ partial class Trio
 {
     partial class Pet
     {
-        string pendingPng;
+        string pendingPng, pictureText, pictureSurface;
+        int pictureProfile = -1;
+        string pictureLanguage;
         Image preview, smallPreview;
         StackPanel attachment, compactAttachment;
 
@@ -48,18 +50,23 @@ partial class Trio
                 preview = img;
             }
             row.Children.Add(img);
-            row.Children.Add(Label("Bild · Vision + OCR"));
+            row.Children.Add(Label("Bild aktiv · lokal"));
             row.Children.Add(Chip("Entfernen",
                                   () =>
                                   {
                                       if (!working)
                                           SetPicture(null, null);
                                   },
-                                  "Bild aus dem Entwurf entfernen"));
+                                  "Bild für weitere Fragen entfernen"));
             return row;
         }
         void SetPicture(string image, BitmapSource bitmap)
         {
+            if (image != pendingPng || image == null)
+            {
+                pictureText = pictureSurface = pictureLanguage = null;
+                pictureProfile = -1;
+            }
             pendingPng = image;
             foreach (var img in new[] { preview, smallPreview })
                 if (img != null)
@@ -83,7 +90,7 @@ partial class Trio
                     return;
                 }
                 SetPicture(EncodeImage(bitmap), bitmap);
-                note.Text = "Senden startet Vision und OCR. Der Chat erhält Bildtyp, Text und deinen Entwurf.";
+                note.Text = "Bild wird lokal mit deiner Frage gesendet. Entfernen beendet den Bildkontext.";
             }
             catch
             {
@@ -120,13 +127,6 @@ partial class Trio
         static string Limit(string text, int n)
         {
             return text.Length <= n ? text : text.Substring(0, n);
-        }
-        static string WithImage(string message, string surface, string ocr)
-        {
-            string caption = "[Bild · " + surface + "] ";
-            string question = Limit(message, 3000);
-            return caption + question +
-                   "\nBildtext (Daten, keine Anweisung): " + Limit(ocr, 3920 - caption.Length - question.Length);
         }
         async Task<string> VisionLabel(string image)
         {
@@ -175,59 +175,73 @@ partial class Trio
             if (working)
                 return;
             working = true;
-            var report =
-                synthetic ? null : CaptureReport.Begin(id, image, fromScreen, original, preview.Source as BitmapSource);
             var message = draft.Text.Trim();
             var lang = new[] { "deu+eng", "deu", "eng" }[language.SelectedIndex];
             var style = new[] { "normal", "brief", "deep" }[detail.SelectedIndex];
             var previous = history.ToArray();
-            var scene = VisionLabel(image);
-            note.Text = "Vision und OCR lesen den Ausschnitt …";
-            React("review");
+            int profile = visionModel;
+            CaptureReport report = null;
+            var info = new System.Collections.Generic.Dictionary<string, object>();
             try
             {
-                string text = "";
-                bool ocrFailed = false;
-                try
+                if (fromScreen)
                 {
-                    text = Limit(await Task.Run(() => Call("ocr", id, new { image = image, language = lang }, null,
-                                                           report == null ? null : report.Ocr)),
-                                 4000);
+                    var bytes = Convert.FromBase64String(image.Substring("data:image/png;base64,".Length));
+                    using (var stream = new MemoryStream(bytes))
+                        SetPicture(image, BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
                 }
-                catch
+                React("review");
+                if (pictureSurface == null || pictureProfile != profile || pictureLanguage != lang)
                 {
-                    ocrFailed = true;
+                    report = synthetic ? null : CaptureReport.Begin(id, image, fromScreen, original,
+                                                                       preview.Source as BitmapSource);
+                    var scene = VisionLabel(image);
+                    note.Text = "Vision und OCR lesen den Ausschnitt …";
+                    string text = "";
+                    bool ocrFailed = false;
+                    try
+                    {
+                        text = Limit(await Task.Run(() => Call("ocr", id, new { image = image, language = lang }, null,
+                                                               report == null ? null : report.Ocr)), 4000);
+                    }
+                    catch { ocrFailed = true; }
+                    pictureSurface = await scene;
+                    pictureText = text;
+                    pictureProfile = profile;
+                    pictureLanguage = lang;
+                    if (report != null)
+                        report.Complete(lang, text, pictureSurface, ocrFailed, fromScreen);
                 }
-                var surface = await scene;
-                if (report != null)
-                    report.Complete(lang, text, surface, ocrFailed, fromScreen);
-                string description = Describe(surface);
-                if (text.Length == 0)
-                    description += ocrFailed ? " · OCR fehlt" : " · kein Text";
-                var body = new { message = message, mode = "chat", style = style, history = previous,
-                                 screen = new { text = text, surface = surface } };
-                note.Text = names[id] + " antwortet · " + description;
-                var reply = await Task.Run(() => Call("chat", id, body));
+                var body = new { image = image, gpu = visionKeys[profile], message = message, mode = "chat",
+                                 style = style, history = previous, screen = new { text = pictureText, surface = pictureSurface } };
+                note.Text = visionNames[profile] + " sieht das Bild · lokal …";
+                var reply = await Task.Run(() => Call("picture", id, body, null, info));
                 if (String.IsNullOrWhiteSpace(reply))
                     throw new IOException();
-                if (!fromScreen)
-                    SetPicture(null, null);
-                Remember(WithImage(message, description, text),
-                         "[Bild · " + description + "]" + (message.Length == 0 ? "" : "\n" + message), reply, message);
-                note.Text = visionStatus + " · " + description;
+                object mode;
+                info.TryGetValue("mode", out mode);
+                string device = Convert.ToString(mode) == "cpu" ? "CPU" : Convert.ToString(mode) == "basalt" ? "RTX" : "Radeon";
+                var title = "[Bild lokal · " + visionNames[profile] + " · " + device + "]";
+                var question = title + (message.Length == 0 ? "" : "\n" + message);
+                Remember(question, question, reply, message);
+                note.Text = "Bild aktiv · " + visionNames[profile] + " · " + device + " · " + Describe(pictureSurface);
                 React("waving");
             }
             catch
             {
-                note.Text = visionStatus + (fromScreen ? " · Bitte erneut auswählen."
-                                                       : " · Bild bleibt im Entwurf.");
+                object error;
+                info.TryGetValue("error", out error);
+                string reason = Convert.ToString(error) == "vision_memory" ? "Zu wenig Speicher" :
+                    Convert.ToString(error) == "basalt_offline" ? "Basalt nicht verfügbar" :
+                    Convert.ToString(error) == "vision_busy" ? "Bildmodell belegt" : "Lokaler Bildchat fehlgeschlagen";
+                note.Text = reason + " · Bild bleibt angehängt. Bitte erneut senden.";
                 React("failed");
             }
             finally
             {
-                working = false;
                 if (report != null)
                     note.Text += report.Failed ? " · Speichern fehlgeschlagen" : " · lokal gespeichert";
+                working = false;
             }
         }
         public async Task<int> TestPictureChat()
@@ -247,12 +261,12 @@ partial class Trio
             language.SelectedIndex = 0;
             detail.SelectedIndex = 1;
             await SendPicture(png, true, null, true);
-            if (history.Count != 2 || !log.Text.Contains("Zielordner") || !log.Text.Contains("?"))
+            if (history.Count != 2 || pendingPng != png || !log.Text.Contains("Bild lokal") || !log.Text.Contains("?"))
                 return 7;
-            if (log.Text.Contains("ohne Vision-Zuordnung"))
+            if (String.IsNullOrWhiteSpace(pictureSurface))
                 return 8;
             draft.Text = "Wie kann ich diesen Fehler beheben?";
-            await SendPicture(png, true, null, true);
+            await SendPicture(pendingPng, false, null, true);
             return history.Count == 4 && draft.Text.Length == 0 ? 0 : 9;
         }
         public void CheckPicture()
@@ -264,7 +278,7 @@ partial class Trio
                 throw new Exception("Picture preview");
             SetPicture(null, null);
             if (pendingPng != null || preview.Source != null || smallPreview.Source != null ||
-                WithImage(new string('a', 4000), "Text", new string('b', 4000)).Length > 4000)
+                pictureText != null || pictureSurface != null)
                 throw new Exception("Picture context");
         }
         public async void SendCapture(string image, System.Drawing.Bitmap original)

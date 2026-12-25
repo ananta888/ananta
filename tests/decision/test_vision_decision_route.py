@@ -688,3 +688,11 @@ def test_basalt_rejects_bad_scores_and_abstains():
     for score in (None, float("nan"), 0.2, True):
         with pytest.raises(ValueError):
             translate(_basalt_answer(score), limits)
+
+
+def test_local_screen_rejects_remote_runner(client, admin_auth_header, enabled):
+    transport = Transport()
+    with enabled(_runtime(transport, chat=True, url="https://invalid.example")):
+        reply = _post(client, admin_auth_header, task="screen-region-v1", images=[_uri()], local_only=True)
+    assert reply.status_code == 403
+    assert not transport.calls

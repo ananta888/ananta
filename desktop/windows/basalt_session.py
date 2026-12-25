@@ -12,7 +12,10 @@ from agent.services import basalt_vision as adapter
 
 
 def answer(machine, lease, request, timeout):
-    message = adapter.make_request(request)
+    from desktop.windows.picture_payload import chat_payload
+
+    picture = request.get("op") == "picture"
+    message = chat_payload(request["payload"], basalt=True) if picture else adapter.make_request(request)
     lease.guard()
     health = machine.post("/health", None, timeout=3)
     if not (
@@ -25,6 +28,10 @@ def answer(machine, lease, request, timeout):
     lease.guard()
     response = machine.post("/v1/chat/completions", message, timeout=timeout)
     lease.guard()
+    if picture:
+        if response.get("model") != adapter.MODEL:
+            return {}
+        return {"choices": [{"message": {"content": response["choices"][0]["message"]["content"]}}]}
     return adapter.translate(response, request["abstain"])
 
 

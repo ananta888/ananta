@@ -165,16 +165,18 @@ partial class Trio
             proc.StandardInput.BaseStream.Write(payload, 0, payload.Length);
             proc.StandardInput.Close();
             var output = proc.StandardOutput.ReadToEndAsync();
-            if (!proc.WaitForExit(op == "vision" ? 240000 : 115000))
+            if (!proc.WaitForExit(op == "picture" ? 280000 : op == "vision" ? 240000 : 115000))
             {
                 proc.Kill();
                 throw new IOException();
             }
             var result = Json().Deserialize<Dictionary<string, object>>(output.Result);
-            if (op == "vision" && diagnostics != null && result != null)
+            if ((op == "vision" || op == "picture") && diagnostics != null && result != null)
                 foreach (var key in new[] { "mode", "error" })
                     if (result.ContainsKey(key))
                         diagnostics[key] = result[key];
+            if (op == "picture" && (result == null || !result.ContainsKey("picture") || !true.Equals(result["picture"])))
+                throw new IOException();
             if (result == null || !result.ContainsKey("value"))
                 throw new IOException();
             if (diagnostics != null)
@@ -447,7 +449,7 @@ partial class Trio
             row.Children.Add(capture);
             var sendArea = Btn("Ausschnitt senden · Strg+Alt+S", () => ReadArea(true));
             sendArea.ToolTip =
-                "Einmalig an Vision Decision und OCR senden. Der Chat erhält Text, Bildtyp und deinen Entwurf.";
+                "Ausschnitt lokal an Bildchat, Vision Decision und OCR senden. Das Bild bleibt bis zum Entfernen angehängt.";
             row.Children.Add(sendArea);
             row.Children.Add(Btn("Einstellungen", () => Open(2)));
             row.Children.Add(Btn("Stopp", Stop));
@@ -650,14 +652,13 @@ partial class Trio
                 SelectedIndex = visionModel, Margin = new Thickness(5) };
             config.Children.Add(visionPicker);
             config.Children.Add(Label("llama.cpp bevorzugt die Radeon. Basalt benötigt eine aktive Dockweave-Sitzung auf der RTX. Kein automatischer Wechsel bei Basalt."));
-            config.Children.Add(Label("Gilt für gesendete Bilder und optional fürs Lesen. Ein Wechsel lädt das Modell neu und kann einige Sekunden dauern."));
+            config.Children.Add(Label("Der lokale Bildchat sieht den Ausschnitt bei jeder Frage, solange die Vorschau sichtbar ist. Entfernen beendet den Bildkontext."));
             config.Children.Add(vision);
             config.Children.Add(Chip("Diagnoseordner öffnen", OpenDiagnostics,
                                      "Lokale Originalbilder und OCR-Ergebnisse · Schalter im Tray"));
             config.Children.Add(Label("Strg+Alt+L liest einmalig den markierten Bereich per Tesseract im lokalen " +
                                       "Ubuntu-Hub. Strg+Alt+X beendet das Folgen. Vision ordnet den Bildtyp ein. " +
-                                      "Strg+Alt+S sendet den Ausschnitt direkt an Vision und OCR und bespricht das " +
-                                      "Ergebnis mit dem Chatmodell."));
+                                      "Strg+Alt+S übergibt die Bildpixel an das lokale Chatmodell sowie an Vision Decision und OCR."));
             try
             {
                 if (File.Exists(Config))

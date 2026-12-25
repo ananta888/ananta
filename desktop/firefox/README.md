@@ -6,9 +6,13 @@ Im Repository-Stamm erstellt `python3 desktop/firefox/package.py /pfad/zur/ausga
 
 **Qwen4 35B · Basalt (RTX)** verwendet unter Windows eine [betreute Dockweave-Sitzung](../windows/README.md#qwen4-über-basalt-experimentell). Die Auswahl ist pro Figur gespeichert. Ohne Sitzung bleibt die Bildklassifikation aus. Das Aktivieren von Vision beim Lesen ändert keine Bildschirmfreigabe.
 
+## Lokaler Bildchat ab 0.7
+
+Gib der Figur den Bildschirm frei, wähle den Ausschnitt und drücke **Senden**. Eine Frage ist optional. Solange die Vorschau sichtbar bleibt, erhält das lokale Bildmodell den Ausschnitt bei jeder Rückfrage erneut. Die vorherige Analyse ist optional. Wenn der lokale Bildchat ausfällt, bleibt das Bild angehängt. Nach dem Entfernen können Beschreibungen im Textverlauf an das konfigurierte Textmodell gehen. Aktualisiere auch den Native Host, die WSL-Brücke und den Hub.
+
 ## Bildmodelle ab 0.5
 
-Unter **Einstellungen → Bildmodell** pro Figur Qwen3-VL, Inkling 2 Mini oder Qwen4 35B A3B auswählen und **Vision beim Lesen** aktivieren. Bei einer gekoppelten Figur gilt die Auswahl auch für die Windows-App ab dieser Version. Nur die Bildklassifikation nutzt diese Einstellung. [Speicherbedarf und lokale Installation](../windows/README.md#arbeitsspeicher-für-vision-decision-mit-llamacpp) beschreibt das Windows-Profil. macOS verwendet weiterhin das Modell des dortigen Hubs.
+Unter **Einstellungen → Bildmodell** pro Figur Qwen3-VL, Inkling 2 Mini oder Qwen4 35B A3B auswählen und **Vision beim Lesen** aktivieren. Bei einer gekoppelten Figur gilt die Auswahl auch für die Windows-App ab dieser Version. Ab 0.7 nutzt auch der Bildchat diese Einstellung. [Speicherbedarf und lokale Installation](../windows/README.md#arbeitsspeicher-für-vision-decision-mit-llamacpp) beschreibt das Windows-Profil. macOS verwendet weiterhin das Modell des dortigen Hubs.
 
 ## Gemeinsame Profile ab 0.4
 
@@ -23,7 +27,7 @@ Windows-App starten und die neue Python-Brücke über `install.py` einrichten. I
 
 In Firefox ab 140 unter `about:debugging#/runtime/this-firefox` über **Temporäres Add-on laden** die Datei extension/manifest.json wählen. Alternativ AnantaTrio.xpi als ZIP mit der Endung .zip laden. Eine alte temporäre Version vorher entfernen. Firefox entfernt temporäre Erweiterungen beim Neustart. Für die dauerhafte Installation ist eine [Mozilla-Signatur](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/) erforderlich.
 
-Auf einer normalen HTTP- oder HTTPS-Seite das Ananta-Symbol anklicken. Die Figuren lassen sich ziehen. Rechtsklick öffnet das Menü der Figur. Strg + Rechtsklick führt direkt zur Konfiguration. Strg + Mausrad passt die Größe an. Für die magische Auswahl wertet Firefox die sichtbare Geometrie der Webseite aus. Umschalt beim Ziehen behält den eigenen Rahmen. Chat und Analyse verwenden den konfigurierten Hub. Er kann externe Anbieter einsetzen. Prüfe den Text vor dem Senden.
+Auf einer normalen HTTP- oder HTTPS-Seite das Ananta-Symbol anklicken. Die Figuren lassen sich ziehen. Rechtsklick öffnet das Menü der Figur. Strg + Rechtsklick führt direkt zur Konfiguration. Strg + Mausrad passt die Größe an. Für die magische Auswahl wertet Firefox die sichtbare Geometrie der Webseite aus. Umschalt beim Ziehen behält den eigenen Rahmen. Reine Textanfragen verwenden den konfigurierten Hub. Er kann externe Anbieter einsetzen. Prüfe den Text vor dem Senden.
 
 Die Seitenleiste verwaltet die Rechte der Firefox-Sitzung. Alt + Umschalt + 1, 2 oder 3 schaltet Luna, Ananta oder Infinity um. Alt + Umschalt + Y schaltet alle. Unter Windows ist bei erfolgreicher Registrierung auch Strg + Alt + Y systemweit verfügbar. Bei aktiven Rechten sperrt der gemeinsame Schalter alle. Wenn alle gesperrt sind, gibt er alle frei. Nach dem Schließen des letzten Panels verfallen die Rechte. Das eigenständige Windows-Trio und die Handykopplung haben getrennte Freigaben.
 

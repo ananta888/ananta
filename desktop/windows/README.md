@@ -100,11 +100,11 @@ Im Folgemodus ersetzt diese Geste das übliche Ziehen mit der rechten Maustaste.
 
 1. Wähle eine Schlange und aktiviere **Maus folgen**. Optional kannst du zuerst eine Frage in das Chatfeld schreiben und dort stehen lassen.
 2. Zeige auf die gewünschte Stelle. **Strg+Alt+S** oder **Ausschnitt senden** nimmt den markierten Bereich einmalig auf. Für den Knopf kannst du die Position mit Umschalt festhalten.
-3. Der Schnellchat öffnet sich. Bei einem leeren Chat stellt die Figur anhand der OCR und des Bildtyps eine kurze Einstiegsfrage. Wenn es schon Nachrichten oder einen Entwurf gibt, verwendet das Chatmodell diesen Kontext direkt. Der Entwurf wird mitgesendet.
+3. Der Schnellchat öffnet sich. Bei einem leeren Chat stellt die Figur zum sichtbaren Bild eine kurze Einstiegsfrage. Wenn es schon Nachrichten oder einen Entwurf gibt, verwendet das Chatmodell diesen Kontext direkt. Der Entwurf wird mitgesendet.
 
-Alternativ schneidest du ein Bild mit **Win+Umschalt+S** aus und fügst es über **+ Bild** oder **Strg+V** in das Chatfeld ein. Du kannst es vor dem Senden entfernen oder eine Frage dazuschreiben. Die Vorschau bleibt bis zum Senden oder Entfernen im Arbeitsspeicher der App. Die Windows-Zwischenablage ist davon unabhängig.
+Alternativ schneidest du ein Bild mit **Win+Umschalt+S** aus und fügst es über **+ Bild** oder **Strg+V** in das Chatfeld ein. Du kannst es vor dem Senden entfernen oder eine Frage dazuschreiben. Die Vorschau bleibt bis zum Entfernen, Ersetzen, Leeren des Chats oder Beenden im Arbeitsspeicher der App. Die Windows-Zwischenablage ist davon unabhängig.
 
-Beide Sendewege rufen ausdrücklich Vision Decision und OCR auf. Der Schalter in der Konfiguration gilt für **Lesen** (Strg+Alt+L). Diese Vorschau startet keinen Chat. Vision liefert einen Bildtyp und keine freie Bildbeschreibung. Das Chatmodell erhält Bildtyp, erkannten Text und Gesprächskontext, keine Pixel. Ohne sichere Zuordnung erscheint „ohne Vision-Zuordnung“. Das Trio führt keine Anweisungen aus Bildtext aus.
+Bei jeder Frage mit Vorschau bekommt das lokal gewählte Bildmodell den Ausschnitt als Bild und den jüngsten Gesprächsverlauf. OCR und Vision Decision liefern ergänzende Hinweise. Der Schalter **Vision beim Lesen** betrifft die Vorschau über Strg+Alt+L. Bei einem Fehler bleibt das Bild für einen weiteren Versuch angehängt. Es gibt keinen Wechsel zum Textmodell oder zu einem externen Anbieter.
 
 ## Klickziel und Schnellzugriff
 
@@ -132,7 +132,7 @@ Die Dateien enthalten möglicherweise vertrauliche Informationen. Sie liegen unv
 
 „Lesen“ und „Ausschnitt senden“ nehmen jeweils nur den markierten Bereich auf. Die App blendet ihre Fenster aus und übergibt den Ausschnitt im Speicher an die WSL-Brücke. Tesseract im lokalen Hub liest den Text. Optional klassifiziert [Vision Decision](../../docs/vision-decision-llamacpp.md) den Ausschnitt als Text, Code, Tabelle, Dialog, Fehlermeldung oder Sonstiges. Das erfordert einen freigegebenen Dienst und bei gesetzter Schema-Liste den Task screen-region-v1. Das Ergebnis ist ein Hinweis ohne Ausführungsrechte. Bei deaktiviertem Dienst bleibt OCR nutzbar.
 
-„Analysieren“, „Senden“ und „Ausschnitt senden“ übermitteln je nach Gespräch Text an das konfigurierte Hub-Modell. Je nach Hub kann es sich um einen externen Anbieter handeln. Der Hub kann Prompts und Antworten protokollieren. Prüfe den Inhalt vor dem Senden. Die Figuren verwenden ihre jeweilige Rollenbeschreibung und lösen keine Worker-Aufträge aus.
+Nach dem Entfernen des Bildes läuft der reine Textchat wieder über das konfigurierte Hub-Modell. Dabei können frühere Bildbeschreibungen im Gesprächsverlauf enthalten sein. Je nach Hub kann es sich um einen externen Anbieter handeln. Der Hub kann Prompts und Antworten protokollieren. Prüfe den Inhalt vor dem Senden. Die Figuren verwenden ihre jeweilige Rollenbeschreibung und lösen keine Worker-Aufträge aus.
 
 ## Bauen und verbinden
 
@@ -147,7 +147,7 @@ AnantaTrio.exe --test-picture prüft mit einem erzeugten Fehlerdialog die Rückf
 
 ## Optionaler Vulkan-Dienst für Windows mit Ubuntu unter WSL
 
-Der mitgelieferte Starter ist für das lokale Trio-Profil ausgelegt. Er verwendet den authentifizierten Endpunkt des Hubs auf 127.0.0.1:8096. Die Datei vision.env im privaten Trio-Profil muss LLAMA_API_KEY passend zum Hub enthalten. Die Datei windows-python enthält den absoluten WSL-Pfad zur Windows-python.exe. Installiere vision-start und vision_gpu.py mit Modus 700 im selben Profil. Sichere einen vorhandenen Starter vor dem Austausch.
+Der mitgelieferte Starter ist für das lokale Trio-Profil ausgelegt. Er verwendet den authentifizierten Endpunkt des Hubs auf 127.0.0.1:8096. Die Datei vision.env im privaten Trio-Profil muss LLAMA_API_KEY passend zum Hub enthalten. Die Datei windows-python enthält den absoluten WSL-Pfad zur Windows-python.exe. Installiere vision-start, picture_payload.py und vision_gpu.py mit Modus 700 im selben Profil. Sichere einen vorhandenen Starter vor dem Austausch.
 
 Getestet wurde der llama.cpp-vision-decision-Fork inkling2 mit Stand 069490abb. Baue unter Windows im Developer Prompt mit Vulkan SDK per `cmake -G Ninja -S src -B build -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON` und `cmake --build build --target llama-server` unter %LOCALAPPDATA%/AnantaTrio/vision-vk. Lege Qwen3-VL-2B-Instruct-Q8_0.gguf und mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf dort ab. Die genauen Namen der Dateien stehen in `model_files` in vision_gpu.py. Für [Qwen4 UD-IQ4_XS](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/85a51187d937d87d799be9a10fa30732ee31432c/UD-IQ4_XS) gehören beide GGUF-Teile und mmproj-F16.gguf in den Windows-Profilordner unter `Projekte/Lokale-KI-Windows/native/models/Qwen-4`. Für die optionale CPU-Variante im selben Developer Prompt `python desktop/windows/build_demand.py` ausführen. Es erstellt aus einer Kopie der Quellen den Runner unter `vision-vk/demand`. Für längere CPU-Läufe am lokalen Hub `VISION_DECISION_TIMEOUT_MS=150000` setzen. Das Skript setzt Vulkan0 voraus. Der Starter verwendet systemd im Benutzerkontext und beendet den Dienst nach 15 Minuten. Der nächste Aufruf startet ihn erneut. Die Windows-Prozesse sind über ein Jobobjekt an den Dienst gebunden.
 
