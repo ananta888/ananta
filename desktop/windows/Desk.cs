@@ -70,7 +70,9 @@ partial class Trio
         if (msg == 0x312)
         {
             handled = true;
-            if (key.ToInt32() == 83 && following != null)
+            if (key.ToInt32() == 84)
+                ReadArea(true);
+            else if (key.ToInt32() == 83 && following != null)
                 following.Quick(false);
             else if (key.ToInt32() == 81)
                 ReadArea();
@@ -87,12 +89,17 @@ partial class Trio
         DisableShortcut();
         following = null;
         UnregisterHotKey(Handle(bar), 83);
+        UnregisterHotKey(Handle(bar), 84);
         UnregisterHotKey(Handle(bar), 81);
         UnregisterHotKey(Handle(bar), 82);
         outline.Close();
         bar.Close();
     }
     static void ReadArea()
+    {
+        ReadArea(false);
+    }
+    static void ReadArea(bool send)
     {
         if (following == null || reading)
             return;
@@ -113,7 +120,11 @@ partial class Trio
                 {
                     g.CopyFromScreen(rect.Location, D.Point.Empty, rect.Size);
                     bmp.Save(buffer, D.Imaging.ImageFormat.Png);
-                    target.Scan(rect, "data:image/png;base64," + Convert.ToBase64String(buffer.ToArray()));
+                    var png = "data:image/png;base64," + Convert.ToBase64String(buffer.ToArray());
+                    if (send)
+                        target.SendCapture(png);
+                    else
+                        target.Scan(rect, png);
                 }
             }
             catch
@@ -225,6 +236,7 @@ partial class Trio
             p.Build();
             p.CheckTail();
             p.CheckQuick();
+            p.CheckPicture();
             p.desk.Close();
         }
     }
@@ -310,6 +322,12 @@ partial class Trio
             }
             if (desk == null)
                 Build();
+            if (pendingPng != null)
+            {
+                Quick(false);
+                note.Text = "Bitte das eingefügte Bild senden oder entfernen.";
+                return;
+            }
             if (working || reading)
             {
                 Open(0);
@@ -345,6 +363,10 @@ partial class Trio
             row.Children.Add(chatButton);
             var capture = Btn("Lesen  ·  Strg+Alt+L", ReadArea);
             row.Children.Add(capture);
+            var sendArea = Btn("Ausschnitt senden · Strg+Alt+S", () => ReadArea(true));
+            sendArea.ToolTip =
+                "Einmalig an Vision Decision und OCR senden. Der Chat erhält Text, Bildtyp und deinen Entwurf.";
+            row.Children.Add(sendArea);
             row.Children.Add(Btn("Einstellungen", () => Open(2)));
             row.Children.Add(Btn("Stopp", Stop));
             var b = F.Screen.FromPoint(F.Cursor.Position).WorkingArea;
@@ -390,6 +412,8 @@ partial class Trio
             RegisterHotKey(handle, 82, 0x4003, 0x58);
             if (!RegisterHotKey(handle, 83, 0x4003, 0x43))
                 chatButton.Content = "Chat";
+            if (!RegisterHotKey(handle, 84, 0x4003, 0x53))
+                sendArea.Content = "Ausschnitt senden";
             shortcutHandle = SetWindowsHookEx(14, shortcut, GetModuleHandle(null), 0);
         }
         TextBox Box(double heightValue, bool readOnly)
@@ -455,9 +479,12 @@ partial class Trio
             log = Box(300, true);
             draft = Box(88, false);
             chat.Children.Add(log);
+            chat.Children.Add(PictureRow(false));
+            EnableImagePaste(draft);
             chat.Children.Add(draft);
             var buttons = Row();
             buttons.Children.Add(Btn("Senden", () => Ask(false)));
+            buttons.Children.Add(Chip("+ Bild", PastePicture, "Bild aus der Zwischenablage einfügen"));
             buttons.Children.Add(Btn("Chat analysieren", () =>
                                                          {
                                                              if (working)
@@ -470,6 +497,7 @@ partial class Trio
                                                    if (!working)
                                                    {
                                                        history.Clear();
+                                                       SetPicture(null, null);
                                                        log.Clear();
                                                        draft.Clear();
                                                    }
@@ -543,12 +571,13 @@ partial class Trio
             detail = new ComboBox { ItemsSource = new[] { "Standard", "Kurz", "Ausführlich" }, SelectedIndex = 0,
                                     Margin = new Thickness(5) };
             config.Children.Add(detail);
-            vision = new CheckBox { Content = "Ausschnitt zusätzlich an Vision Decision (llama.cpp)",
-                                    Margin = new Thickness(5) };
+            vision =
+                new CheckBox { Content = "Beim Lesen zusätzlich Vision Decision nutzen", Margin = new Thickness(5) };
             config.Children.Add(vision);
             config.Children.Add(Label("Strg+Alt+L liest einmalig den markierten Bereich per Tesseract im lokalen " +
                                       "Ubuntu-Hub. Strg+Alt+X beendet das Folgen. Vision ordnet den Bildtyp ein. " +
-                                      "Erst Senden oder Analysieren übergibt Text an das konfigurierte Modell."));
+                                      "Strg+Alt+S sendet den Ausschnitt direkt an Vision und OCR und bespricht das " +
+                                      "Ergebnis mit dem Chatmodell."));
             config.Children.Add(Btn("Einstellungen speichern", () =>
                                                                {
                                                                    if (Save())
@@ -600,6 +629,11 @@ partial class Trio
         {
             if (working)
                 return;
+            if (!analyze && pendingPng != null)
+            {
+                await SendPicture(pendingPng, false);
+                return;
+            }
             string text = (analyze ? source : draft).Text.Trim();
             if (text.Length == 0)
             {
@@ -619,14 +653,7 @@ partial class Trio
                     answer.Text = reply;
                 else
                 {
-                    history.Add(new { role = "user", content = text });
-                    history.Add(new { role = "assistant", content = Tail(reply) });
-                    if (history.Count > 8)
-                        history.RemoveRange(0, 2);
-                    log.AppendText("Du\n" + text + "\n\n" + names[id] + "\n" + reply + "\n\n");
-                    log.ScrollToEnd();
-                    if (draft.Text.Trim() == text)
-                        draft.Clear();
+                    Remember(text, text, reply, text);
                 }
                 note.Text = "Antwort erhalten.";
                 React("waving");

@@ -367,6 +367,24 @@ partial class Trio
         using (var g = D.Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96.0;
         if (args.Length > 0 && args[0] == "--test-hub")
             return HubTest();
+        if (args.Length > 0 && args[0] == "--test-picture")
+        {
+            app.Dispatcher.BeginInvoke(new Action(async () =>
+                                                  {
+                                                      try
+                                                      {
+                                                          int code = await new Pet(0).TestPictureChat();
+                                                          closing = true;
+                                                          app.Shutdown(code);
+                                                      }
+                                                      catch
+                                                      {
+                                                          closing = true;
+                                                          app.Shutdown(10);
+                                                      }
+                                                  }));
+            return app.Run();
+        }
         bool testing = args.Length > 0 && args[0] == "--test";
         bool first;
         using (var mutex = new Mutex(true, "Local\\AnantaTrioCompanion1" + testing, out first))

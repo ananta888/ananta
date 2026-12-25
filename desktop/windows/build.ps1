@@ -14,7 +14,7 @@ foreach($n in 'Infinity','Ananta','Luna'){
  foreach($file in (Get-ChildItem "$dir/*.png" | Sort-Object Name)){$opts+="/resource:$($file.FullName),$n.$k.$($file.Name)"}
  }
 }
-& "$fx/csc.exe" @opts Trio.cs Desk.cs Tail.cs Quick.cs
+& "$fx/csc.exe" @opts Trio.cs Desk.cs Tail.cs Quick.cs Picture.cs
 if($LASTEXITCODE){throw 'Build failed'}
 $p=Start-Process -FilePath "$pwd/AnantaTrio.exe" -ArgumentList '--test' -WindowStyle Hidden -PassThru -Wait
 if($p.ExitCode){throw "Test failed $($p.ExitCode)"}

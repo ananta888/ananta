@@ -96,3 +96,44 @@ def test_word_coordinates_and_confidence():
     )
     assert data["text"] == "Save\nOther"
     assert data["words"] == [{"label": "Save", "line": 1, "x": 50, "y": 50}]
+
+
+def test_image_only_starts_with_question(conversation):
+    send, model = conversation
+    screen = {"surface": "dialog", "text": "Speichern unter"}
+    result = send({"screen": screen})
+    assert result.json["data"]["reply"].endswith("?")
+    assert "Speichern unter" in result.json["data"]["reply"]
+    model.assert_not_called()
+
+
+def test_image_error_question_uses_ocr(conversation):
+    send, model = conversation
+    body = send({"screen": {"surface": "error", "text": "Zielordner fehlt."}}).json["data"]
+    assert "Zielordner fehlt" in body["reply"] and "Ursache" in body["reply"]
+    model.assert_not_called()
+
+
+@pytest.mark.parametrize("extra", [{"message": "Warum?"}, {"history": [{"role": "user", "content": "Warum?"}]}])
+def test_image_continues_chat(conversation, extra):
+    send, model = conversation
+    result = send({"screen": {"surface": "error", "text": "Fehler 42"}, **extra})
+    assert result.json["data"]["reply"] == "Antwort"
+    prompt = model.call_args.kwargs["prompt"]
+    assert "Setze das bisherige" in prompt and "Warum?" in prompt and "Fehler 42" in prompt
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [
+        None,
+        {},
+        {"surface": "execute", "text": ""},
+        {"surface": "code", "text": "x" * 4001},
+        {"surface": "text", "text": "x", "url": "file:///tmp"},
+    ],
+)
+def test_invalid_screen(conversation, screen):
+    send, model = conversation
+    assert send({"screen": screen}).status_code == 400
+    model.assert_not_called()

@@ -175,11 +175,16 @@ partial class Trio
                     Ask(false);
                 }
             };
+            quickChat.Children.Add(PictureRow(true));
+            if (pendingPng != null)
+                SetPicture(pendingPng, preview.Source as System.Windows.Media.Imaging.BitmapSource);
+            EnableImagePaste(quickInput);
             quickChat.Children.Add(quickInput);
             var actions = Row();
             actions.Children.Add(Btn("Senden", () => Ask(false)));
+            actions.Children.Add(Chip("+ Bild", PastePicture, "Screenshot aus Zwischenablage einfügen · Strg+V"));
             actions.Children.Add(Chip("Maus folgen", Follow, "Ausschnitt auswählen"));
-            actions.Children.Add(Chip("Chat prüfen",
+            actions.Children.Add(Chip("Prüfen",
                                       () =>
                                       {
                                           if (!working)

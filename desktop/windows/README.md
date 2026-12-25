@@ -10,6 +10,16 @@ Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält a
 - Unter **Konfiguration** speicherst du Breite (100–1600), Höhe (40–1000), OCR-Sprache, Antwortlänge und Vision je Figur. Die Werte liegen unter %LOCALAPPDATA%\AnantaTrio. Die Auswahl bleibt auf dem Monitor unter dem Mauszeiger.
 - In **Analyse** kannst du den erkannten Text prüfen, bearbeiten und analysieren oder in einen Chatentwurf übernehmen. Strg+Enter sendet. Der Chat verwendet bis zu vier vorherige Frage-Antwort-Paare pro Figur. „Leeren“ löscht die jeweilige Ansicht im Arbeitsspeicher.
 
+## Ausschnitt im Chat besprechen
+
+1. Wähle eine Schlange und aktiviere **Maus folgen**. Optional kannst du zuerst eine Frage in das Chatfeld schreiben und dort stehen lassen.
+2. Zeige auf die gewünschte Stelle. **Strg+Alt+S** oder **Ausschnitt senden** nimmt den markierten Bereich einmalig auf. Für den Knopf kannst du die Position mit Umschalt festhalten.
+3. Der Schnellchat öffnet sich. Bei einem leeren Chat stellt die Figur anhand der OCR und des Bildtyps eine kurze Einstiegsfrage. Wenn es schon Nachrichten oder einen Entwurf gibt, verwendet das Chatmodell diesen Kontext direkt. Der Entwurf wird mitgesendet.
+
+Alternativ schneidest du ein Bild mit **Win+Umschalt+S** aus und fügst es über **+ Bild** oder **Strg+V** in das Chatfeld ein. Du kannst es vor dem Senden entfernen oder eine Frage dazuschreiben. Die Vorschau bleibt bis zum Senden oder Entfernen im Arbeitsspeicher der App. Die Windows-Zwischenablage ist davon unabhängig.
+
+Beide Sendewege rufen ausdrücklich Vision Decision und OCR auf. Der Schalter in der Konfiguration gilt für **Lesen** (Strg+Alt+L). Diese Vorschau startet keinen Chat. Vision liefert einen Bildtyp und keine freie Bildbeschreibung. Das Chatmodell erhält Bildtyp, erkannten Text und Gesprächskontext, keine Pixel. Ohne sichere Zuordnung erscheint „ohne Vision-Zuordnung“. Das Trio führt keine Anweisungen aus Bildtext aus.
+
 ## Klickziel und Schnellzugriff
 
 Die Schlange folgt mit kleinem Abstand automatisch. Im Folgemodus öffnet **Strg + Rechtsklick an der aktuellen Mausposition** direkt die Konfiguration der aktiven Schlange. Du musst die Figur dafür nicht treffen. Nur im Folgemodus wird diese Kombination auch über anderen Programmen abgefangen. Außerhalb des Folgemodus funktioniert sie direkt auf der Schlange.
@@ -22,9 +32,9 @@ Die Empfehlung beruht auf OCR-Positionen und Beschriftungen. Das Trio kann norma
 
 ## Datenfluss und Grenzen
 
-Nur „Lesen“ nimmt Bildschirmdaten auf. Die App blendet ihre Fenster aus und übergibt den Ausschnitt im Speicher an die WSL-Brücke. Tesseract im lokalen Hub liest den Text. Optional klassifiziert [Vision Decision](../../docs/vision-decision-llamacpp.md) den Ausschnitt als Text, Code, Tabelle, Dialog, Fehlermeldung oder Sonstiges. Das erfordert einen freigegebenen Dienst und bei gesetzter Schema-Liste den Task screen-region-v1. Das Ergebnis ist ein Hinweis ohne Ausführungsrechte. Bei deaktiviertem Dienst bleibt OCR nutzbar.
+„Lesen“ und „Ausschnitt senden“ nehmen jeweils nur den markierten Bereich auf. Die App blendet ihre Fenster aus und übergibt den Ausschnitt im Speicher an die WSL-Brücke. Tesseract im lokalen Hub liest den Text. Optional klassifiziert [Vision Decision](../../docs/vision-decision-llamacpp.md) den Ausschnitt als Text, Code, Tabelle, Dialog, Fehlermeldung oder Sonstiges. Das erfordert einen freigegebenen Dienst und bei gesetzter Schema-Liste den Task screen-region-v1. Das Ergebnis ist ein Hinweis ohne Ausführungsrechte. Bei deaktiviertem Dienst bleibt OCR nutzbar.
 
-„Analysieren“ und „Senden“ übermitteln Text an das konfigurierte Hub-Modell. Je nach Hub kann es sich um einen externen Anbieter handeln. Der Hub kann Prompts und Antworten protokollieren. Prüfe den Inhalt vor dem Senden. Die Figuren verwenden ihre jeweilige Rollenbeschreibung und lösen keine Worker-Aufträge aus.
+„Analysieren“, „Senden“ und „Ausschnitt senden“ übermitteln je nach Gespräch Text an das konfigurierte Hub-Modell. Je nach Hub kann es sich um einen externen Anbieter handeln. Der Hub kann Prompts und Antworten protokollieren. Prüfe den Inhalt vor dem Senden. Die Figuren verwenden ihre jeweilige Rollenbeschreibung und lösen keine Worker-Aufträge aus.
 
 ## Bauen und verbinden
 
@@ -34,3 +44,5 @@ Nur „Lesen“ nimmt Bildschirmdaten auf. Die App blendet ihre Fenster aus und 
 4. AnantaTrio.exe starten. Der spezielle lokale Profilstarter Ananta-Start.cmd setzt das vorhandene Ubuntu-Skript ~/.local/state/ananta/trio/online voraus. Die optionale Statusanimation liest alle zehn Sekunden /api/task-engine/status und verwendet andernfalls einen Healthcheck. Die Figurenzuordnung anhand des Aufgabentyps ist eine Heuristik.
 
 AnantaTrio.exe --test-hub sendet ein synthetisches OCR-Bild und eine kurze Testfrage an das konfigurierte Modell. Exitcode 0 bedeutet Erfolg. --smoke zeigt die Figuren für etwa zwei Sekunden, wenn noch keine Instanz läuft.
+
+AnantaTrio.exe --test-picture prüft mit einem erzeugten Fehlerdialog die Rückfrage und die Fortsetzung mit einem Entwurf gegen den konfigurierten Hub. Der Test benötigt OCR, Vision Decision und das Chatmodell. Er nimmt keine Bildschirmdaten auf.
