@@ -2,6 +2,12 @@
 
 Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält alle Animationen. Das Tray-Symbol öffnet das Menü für alle Figuren. Es gibt keinen Autostart.
 
+## Gemeinsames Fenster
+
+Im Tray öffnet **Konfiguration · alle drei** das gemeinsame Fenster. Auch der Start mit `--settings` führt direkt dorthin. Oben über das Bild zwischen Luna, Ananta und Infinity wechseln. Chat, Analyse oder Konfiguration bleibt ausgewählt. Entwürfe bleiben pro Figur im Arbeitsspeicher. Speichern gilt für das ausgewählte Profil.
+
+Unter den Bildern lässt sich die Kopplung mit Firefox für eine oder alle Figuren ändern. **Wartet** bedeutet, dass gerade keine Anfragen aus dem Firefox-Panel eintreffen. Der Desktop speichert die Kopplung im Windows-Benutzerprofil. Details stehen in der [Firefox-Anleitung](../firefox/README.md).
+
 ## Aktionen
 
 - Klicke auf Infinity, Ananta oder Luna für den eigenen Chat. Ziehen verschiebt die Figur. Ein Rechtsklick öffnet Chat, Analyse, Konfiguration, Maus folgen und Fixieren.

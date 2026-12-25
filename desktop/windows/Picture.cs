@@ -277,7 +277,10 @@ partial class Trio
             history.Add(new { role = "user", content = context });
             history.Add(new { role = "assistant", content = Tail(reply) });
             lastReply = reply;
-            ReadReply(false);
+            visibleHistory.Add(new {role="user",content=Tail(shown)});
+            visibleHistory.Add(new {role="assistant",content=Tail(reply)});
+            if(visibleHistory.Count>8)visibleHistory.RemoveRange(0,2);
+            if(message!=null)ReadReply(false);
             if (history.Count > 8)
                 history.RemoveRange(0, 2);
             log.AppendText("Du\n" + shown + "\n\n" + names[id] + "\n" + reply + "\n\n");

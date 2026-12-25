@@ -40,7 +40,7 @@ def handle(request, hub, desktop):
     if lang not in ("deu", "eng", "deu+eng"):
         raise ValueError()
     text = hub("ocr", role, {"image": image, "language": lang})
-    scene = hub("vision", role, {"image": image, "gpu": request["gpu"]})
+    scene = hub("vision", role, {"image": image, "gpu": request["gpu"]}) if request.get("vision", True) else {}
     if not text.get("value") and not scene.get("value"):
         raise ValueError("Keine sichere Zuordnung. Prüfe OCR und Vision Decision.")
     return {"text": text.get("value", "")[:4000], "surface": scene.get("value") or "unknown"}

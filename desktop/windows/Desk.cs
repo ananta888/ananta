@@ -259,13 +259,12 @@ partial class Trio
             p.CheckTail();
             p.CheckQuick();
             p.CheckPicture();
-            p.desk.Close();
         }
+        Pet.CheckProfiles();
     }
     partial class Pet
     {
         bool menuOpen, working;
-        public Window desk;
         TabControl tabs;
         TextBox log, draft, source, answer, width, height;
         ComboBox language, detail;
@@ -331,13 +330,10 @@ partial class Trio
         public void Open(int tab)
         {
             Stop();
-            if (desk == null)
-                Build();
-            HideQuick();
-            UpdateExploreInfo();
-            tabs.SelectedIndex = tab;
+            SwitchProfile(tab);
             desk.Show();
-            desk.WindowState = WindowState.Normal;
+            if (desk.WindowState == WindowState.Minimized)
+                desk.WindowState = WindowState.Normal;
             desk.Activate();
             if (tab == 0)
                 draft.Focus();
@@ -371,7 +367,7 @@ partial class Trio
                 if (same)
                     return;
             }
-            if (desk == null)
+            if (page == null)
                 Build();
             if (pendingPng != null)
             {
@@ -392,9 +388,8 @@ partial class Trio
             }
             Stop();
             hidden = false;
-            foreach (var p in pets)
-                if (p.desk != null)
-                    p.desk.Hide();
+            if (desk != null)
+                desk.Hide();
             foreach (var p in pets)
                 p.HideQuick();
             here = stationary;
@@ -491,42 +486,14 @@ partial class Trio
         }
         public void Build()
         {
-            var root = new DockPanel { Margin = new Thickness(15) };
-            desk = new Window { Title = names[id] + " · Ananta",
-                                Width = 520,
-                                Height = 670,
-                                MinWidth = 425,
-                                MinHeight = 420,
-                                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                                Background = Brushes.MintCream,
-                                FontFamily = new FontFamily("Segoe UI"),
-                                FontSize = 14,
-                                Content = root,
-                                Topmost = true };
-            desk.Closing += (s, e) =>
-            {
-                if (!closing)
-                {
-                    e.Cancel = true;
-                    desk.Hide();
-                }
-            };
-            var header = new DockPanel();
-            header.Children.Add(new Image { Source = clips["idle"][0], Width = 65, Height = 65 });
-            var follow = Btn("Maus folgen", Follow);
-            follow.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(follow, Dock.Right);
-            header.Children.Add(follow);
-            var title = Label(names[id] + "\n" + roles[id]);
-            title.FontSize = 17;
-            title.FontWeight = FontWeights.SemiBold;
-            header.Children.Add(title);
-            DockPanel.SetDock(header, Dock.Top);
-            root.Children.Add(header);
+            if (page != null)
+                return;
+            var root = page = new DockPanel { Visibility = Visibility.Collapsed };
             note = Label("Bereit · Der Hub kann gesendete Texte und Antworten protokollieren.");
             DockPanel.SetDock(note, Dock.Bottom);
             root.Children.Add(note);
             tabs = new TabControl();
+            tabs.SelectionChanged += (sender, e) => { if (e.OriginalSource == tabs) RefreshFooter(); };
             root.Children.Add(tabs);
             var chat = Tab("Chat");
             log = Box(300, true);
@@ -551,6 +518,7 @@ partial class Trio
                                                    if (!working)
                                                    {
                                                        history.Clear();
+                                                       visibleHistory.Clear();
                                                        lastReply = "";
                                                        SetPicture(null, null);
                                                        log.Clear();
@@ -655,12 +623,12 @@ partial class Trio
                                       "Ubuntu-Hub. Strg+Alt+X beendet das Folgen. Vision ordnet den Bildtyp ein. " +
                                       "Strg+Alt+S sendet den Ausschnitt direkt an Vision und OCR und bespricht das " +
                                       "Ergebnis mit dem Chatmodell."));
-            config.Children.Add(Btn("Einstellungen speichern", SaveSettings));
             try
             {
                 if (File.Exists(Config))
                 {
                     var saved = Json().Deserialize<int[]>(File.ReadAllText(Config));
+                    w=saved[0]; h=saved[1];
                     width.Text = saved[0].ToString();
                     height.Text = saved[1].ToString();
                     language.SelectedIndex = saved[2];
@@ -672,6 +640,7 @@ partial class Trio
             {
                 note.Text = "Einstellungen prüfen.";
             }
+            committed=Values();
         }
         bool Save()
         {
@@ -695,10 +664,9 @@ partial class Trio
                 magic = magicPicker.SelectedIndex;
                 autoMagic = magicAuto.IsChecked == true;
                 autoSpeak = speakChoice.IsChecked == true;
-                Directory.CreateDirectory(Path.GetDirectoryName(Config));
-                File.WriteAllText(
-                    Config, Json().Serialize(new[] { w, h, language.SelectedIndex, detail.SelectedIndex,
-                                                     vision.IsChecked == true ? 1 : 0, percent, mode, center, lead, navigator, magic, autoMagic ? 1 : 0, visionModel, autoSpeak ? 1 : 0 }));
+                var values=Values();
+                values[9]=navigator;
+                StoreSettings(values);
                 return true;
             }
             catch
@@ -795,7 +763,7 @@ partial class Trio
                 }
                 locate.IsEnabled = words.Count > 0;
                 if (locate.IsEnabled && !hidden && !reading && following == null &&
-                    ((desk.IsVisible && tabs.SelectedIndex == 1) || (Compact && quickAnalysis.IsVisible)))
+                    ((DeskVisible && tabs.SelectedIndex == 1) || (Compact && quickAnalysis.IsVisible)))
                     Locate();
                 if (classify)
                 {

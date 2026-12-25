@@ -2,6 +2,15 @@
 
 Im Repository-Stamm erstellt `python3 desktop/firefox/package.py /pfad/zur/ausgabe` ein Paket mit den vorhandenen Animationen, der Erweiterung und den Python-Modulen für die lokale Anbindung. Als Ziel ein separates Verzeichnis außerhalb des Checkouts wählen.
 
+## Gemeinsame Profile ab 0.4
+
+Windows-App starten und die neue Python-Brücke über `install.py` einrichten. Im selben Windows-Konto koppelt sich das geöffnete Firefox-Panel standardmäßig mit allen drei Figuren. Das gilt auch für weitere Firefox-Profile dieses Windows-Kontos mit derselben Erweiterung. Die Verbindung läuft über eine lokale Named Pipe. Sie verwendet keinen Netzwerkport. Ein Ananta-Login auf einem anderen Gerät stellt keine Verbindung her.
+
+- Oben das Bild der Figur auswählen. Unter den Freigaben steht der Verbindungsstatus. Über **Luna trennen** oder **Alle trennen** lassen sich die Profile separat verwenden und wieder koppeln.
+- Gekoppelt gelten die 14 gespeicherten Desktop-Einstellungen. Änderungen in Firefox werden sofort gespeichert. Das sichtbare Panel fragt etwa alle zwei Sekunden nach Änderungen. Bei ungespeicherten Änderungen desselben Felds zuerst am Desktop speichern. Sichtfeld und Erkundungsmodell betreffen die Windows-App. Die gemeinsame Erkundung muss dort separat freigegeben werden.
+- Firefox erhält die letzten acht sichtbaren Chatnachrichten je gekoppelter Figur. Das umfasst auch Text in Antworten zu einem Bild. Entwürfe, Bilddateien und Zugriffsrechte werden nicht übertragen. Das getrennte Firefox-Profil behält seine eigenen Einstellungen und während der Panel-Sitzung seinen eigenen Verlauf. Beim erneuten Koppeln gilt wieder der Desktop-Verlauf. Die Verläufe werden nicht zusammengeführt.
+- Bei einer Aktualisierung die Erweiterung neu laden und die geöffneten Webseiten aktualisieren. In macOS läuft das Panel eigenständig.
+
 ## Firefox
 
 In Firefox ab 140 unter `about:debugging#/runtime/this-firefox` über **Temporäres Add-on laden** die Datei extension/manifest.json wählen. Alternativ AnantaTrio.xpi als ZIP mit der Endung .zip laden. Eine alte temporäre Version vorher entfernen. Firefox entfernt temporäre Erweiterungen beim Neustart. Für die dauerhafte Installation ist eine [Mozilla-Signatur](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/) erforderlich.

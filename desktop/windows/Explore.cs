@@ -259,7 +259,7 @@ partial class Trio
         {
             get {
                 return exploring && following == null && !hidden && !locked && !pinned && !reading && !drag &&
-                       !menuOpen && !Compact && (desk == null || !desk.IsVisible);
+                       !menuOpen && !Compact && !DeskVisible;
             }
         }
         public void ResetExplore()

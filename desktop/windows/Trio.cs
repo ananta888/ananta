@@ -349,7 +349,7 @@ partial class Trio
             { /* Explore already selected the next reachable cell. */
             }
             else if (!locked && !pinned && (F.Control.ModifierKeys & F.Keys.Control) == 0 && !win.IsMouseOver &&
-                     rule.kind != "no_action" && (desk == null || !desk.IsVisible))
+                     rule.kind != "no_action" && !DeskVisible)
             {
                 if (automatic)
                     Chase(m, now, rule, false);
@@ -465,6 +465,7 @@ partial class Trio
                 var item = p;
                 Add(menu, names[p.id] + " · Chat", () => item.Quick(false));
             }
+            Add(menu, "Konfiguration · alle drei", () => pets[1].Open(2));
             explorationItem = new F.MenuItem("Erkundung für alle drei erlauben …", (sender, e) => ToggleExplore());
             menu.MenuItems.Add(explorationItem);
             Add(menu, "Erkundungskarte leeren",
@@ -533,6 +534,9 @@ partial class Trio
                         }
                     };
                 }
+                if (!smoke) StartLink();
+                if (args.Length > 0 && args[0] == "--settings")
+                    pets[1].Open(2);
                 timer.Start();
                 using (var keep = KeepUbuntu())
                 {

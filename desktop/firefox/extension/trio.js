@@ -32,9 +32,14 @@
         if (!e.ctrlKey || !e.isTrusted) return;
         e.preventDefault();
         e.stopPropagation();
-        p.size = Math.max(48, Math.min(192, p.size + (e.deltaY < 0 ? 8 : -8)));
-        const saved = await browser.storage.local.get(role);
-        browser.storage.local.set({ [role]: { ...saved[role], size: p.size } });
+        const updated = await browser.runtime
+          .sendMessage({ zoom: role, step: e.deltaY < 0 ? 1 : -1 })
+          .catch(() => false);
+        if (!updated)
+          p.size = Math.max(
+            57,
+            Math.min(257, p.size + (e.deltaY < 0 ? 6 : -6)),
+          );
       },
       { passive: false },
     );
@@ -132,7 +137,7 @@
   let speed = [0, 0],
     lastMove = 0;
   function move(e) {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || e.ctrlKey || e.target === host) return;
     const now = performance.now(),
       dt = Math.max(8, now - lastMove);
     if (cursor)
@@ -151,11 +156,14 @@
     for (const p of [...pets].reverse()) {
       p.n = Math.max(24, Math.round(p.size * fit));
       right -= p.n + 6;
-      if (!p.custom && !["follow", "predict", "lurk"].includes(p.mode)) {
+      if (!p.custom && (!cursor || !["follow", "predict", "lurk"].includes(p.mode))) {
         p.x = right;
         p.y = innerHeight - p.n * 1.1 - 20;
       }
     }
+    const followers = pets.filter((p) => ["follow", "predict", "lurk"].includes(p.mode));
+    const span = followers.reduce((sum, p) => sum + p.n + 6, 0);
+    let offset = 0;
     for (const p of pets) {
       const n = p.n;
       if (
@@ -170,9 +178,9 @@
             : 0;
         const clamp = (v) => Math.min(160, Math.max(-160, v));
         const rate = p.mode === "lurk" ? 0.09 : 0.33;
-        p.x +=
-          (cursor[0] + 22 + (p.i - 1) * n + clamp(speed[0] * ahead) - p.x) *
-          rate;
+        const left = Math.max(4, Math.min(innerWidth - span, cursor[0] + 22 + clamp(speed[0] * ahead)));
+        p.x += (left + offset - p.x) * rate;
+        offset += n + 6;
         p.y +=
           (cursor[1] +
             (p.mode === "lurk" ? 128 : 32) +
@@ -199,15 +207,24 @@
       if (v) {
         p.mode = v.mode || "still";
         p.lead = Number(v.lead) || 160;
-        p.size = v.size;
+        p.size = Math.round(v.size * 1.14);
       }
     }
   }
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    for (const r of roles)
+      if (changes["display_" + r]?.newValue)
+        prefs({ [r]: changes["display_" + r].newValue });
+  });
   function mount() {
     if (attached) return;
     attached = true;
     document.documentElement.append(host);
-    browser.storage.local.get(roles).then(prefs);
+    browser.storage.local.get(roles.map((r) => "display_" + r)).then((data) => {
+      for (const r of roles)
+        if (data["display_" + r]) prefs({ [r]: data["display_" + r] });
+    });
     window.addEventListener("pointermove", move, { passive: true });
     tick();
     timer = setInterval(tick, 160);

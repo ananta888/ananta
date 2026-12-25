@@ -183,3 +183,33 @@ nav [data-active="true"]::after {
     padding: 9px;
   }
 }
+#pairing {
+  border-radius: 12px;
+  padding: 8px 10px 1px;
+  background: #102d32;
+  margin: 10px 0;
+}
+#pairing button {
+  font-size: 12px;
+}
+#connection {
+  color: #8eebc1;
+}
+#settings input[type="number"] {
+  background: #10242e;
+  color: #cdf8ec;
+  border: 1px solid #32515b;
+  padding: 7px;
+  border-radius: 8px;
+  width: 86px;
+}
+#settings select {
+  max-width: 65%;
+}
+nav [data-linked="true"]::before {
+  content: "↔";
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  color: #8eebc1;
+}

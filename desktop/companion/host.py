@@ -8,6 +8,7 @@ import urllib.request
 from pathlib import Path
 
 from core import Grants, handle, receive, transmit
+from desktop_link import exchange
 
 
 def hub(op, role, body):
@@ -125,7 +126,10 @@ class Session:
         try:
             if msg.get("op") == "analyse" and not self.grants.permits(msg.get("role"), "screen"):
                 raise PermissionError()
-            answer = self.voice(msg) if msg.get("op") in ("record", "speak") else handle(msg, hub, self.desktop)
+            if msg.get("op") == "desktop":
+                answer = exchange(msg)
+            else:
+                answer = self.voice(msg) if msg.get("op") in ("record", "speak") else handle(msg, hub, self.desktop)
         except PermissionError:
             answer = {"error": "Gesperrt oder abgebrochen."}
         except Exception:

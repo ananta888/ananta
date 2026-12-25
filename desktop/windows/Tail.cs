@@ -203,7 +203,7 @@ partial class Trio
             x = tx = right ? aim.X + size * .58 : aim.X - size * 1.58;
             y = ty = Math.Max(b.Top, Math.Min(aim.Y - size * .72, b.Bottom - size));
             Place();
-            if (desk.IsVisible)
+            if (DeskVisible)
             {
                 double edge = right ? b.Right / scale - desk.ActualWidth - 8 : b.Left / scale + 8;
                 if (right ? edge < (x + size) / scale : edge + desk.ActualWidth > x / scale)

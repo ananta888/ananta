@@ -111,7 +111,7 @@ partial class Trio
         }
         void ReadReply(bool analysis)
         {
-            if (autoSpeak && !voiceBusy && (Compact || (desk != null && desk.IsVisible)))
+            if (autoSpeak && !voiceBusy && (Compact || DeskVisible))
                 Speak(false, analysis);
         }
     }

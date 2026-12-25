@@ -19,6 +19,13 @@
       ><button id="allow-keyboard">Tasten</button>
     </div>
     <small id="rights"></small>
+    <section id="pairing">
+      <small id="connection"></small>
+      <div class="row">
+        <button id="pairOne" disabled>Koppeln</button
+        ><button id="pairAll" disabled>Alle koppeln</button>
+      </div>
+    </section>
     <section id="profile">
       <strong id="role"></strong><button id="options">Einstellungen</button>
     </section>
@@ -33,7 +40,8 @@
         ><input id="autoSpeak" type="checkbox" />Automatisch vorlesen</label
       >
       <label
-        >Größe<input id="size" type="range" min="48" max="192" step="8"
+        >Größe <span id="scaleValue"></span
+        ><input id="size" type="range" min="50" max="225" step="5"
       /></label>
       <label
         >Bewegung<select id="mode">
@@ -75,6 +83,47 @@
           <option value="qwen">Qwen3-VL</option>
           <option value="inkling">Inkling 2 Mini</option>
         </select></label
+      >
+      <label
+        >Sichtfeld · Breite<input
+          type="number"
+          id="width"
+          min="100"
+          max="1600"
+          required
+      /></label>
+      <label
+        >Sichtfeld · Höhe<input
+          type="number"
+          id="height"
+          min="40"
+          max="1000"
+          required
+      /></label>
+      <label
+        >Zentrum<select id="center">
+          <option value="0">Schlange</option>
+          <option value="1">Mauszeiger</option>
+          <option value="2">Vorhersage</option>
+        </select></label
+      >
+      <label
+        >Nach dem Ziehen anpassen<input id="autoMagic" type="checkbox"
+      /></label>
+      <label>Vision beim Lesen<input id="vision" type="checkbox" /></label>
+      <label
+        >Desktop-Erkundung<select id="navigator">
+          <option value="0">Lokal · Qwen3 4B</option>
+          <option id="navAgent" value="1">Agent</option>
+          <option value="2">Astra Low</option>
+          <option value="3">Astra High</option>
+          <option value="4">DeepSeek Flash</option>
+          <option value="5">Nur Regeln</option>
+        </select></label
+      >
+      <small
+        >Die Erkundung startest du am Desktop. Externe Modelle können Kosten
+        verursachen. Die Kopplung teilt keine Freigaben.</small
       >
       <small>macOS verwendet das Vision-Modell des lokalen Hubs.</small>
     </details>
@@ -122,6 +171,7 @@
       ><button id="mouse">Einmal klicken</button
       ><button id="keyboard">Text eingeben</button>
     </details>
+    <script src="profiles.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

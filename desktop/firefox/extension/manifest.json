@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Ananta Trio",
   "description": "Luna, Ananta und Infinity im aktiven Tab und der Firefox-Seitenleiste.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "browser_specific_settings": {
     "gecko": {
       "id": "trio@ananta.local",

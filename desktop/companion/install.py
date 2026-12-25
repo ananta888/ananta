@@ -17,7 +17,7 @@ folder = (
     Path(os.environ["LOCALAPPDATA"]) / "AnantaTrio/firefox" if win else home / "Library/Application Support/AnantaTrio"
 )
 folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-for filename in ("host.py", "devices.py", "core.py", "voice.py"):
+for filename in ("host.py", "devices.py", "core.py", "voice.py", "desktop_link.py"):
     if source != folder:
         shutil.copyfile(source / filename, folder / filename)
 launcher = folder / ("launch.bat" if win else "launch")

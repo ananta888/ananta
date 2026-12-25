@@ -188,7 +188,7 @@ partial class Trio
         }
         void Zoom(int delta)
         {
-            if (desk == null)
+            if (page == null)
                 Build();
             sizePicker.Value = Math.Max(50, Math.Min(225, (int)sizePicker.Value + delta));
             Save();
@@ -240,7 +240,7 @@ partial class Trio
         }
         void SetMode(int n)
         {
-            if (desk == null)
+            if (page == null)
                 Build();
             if (following == this)
                 Stop();

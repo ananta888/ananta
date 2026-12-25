@@ -88,6 +88,7 @@ function watch() {
     if (msg.hotkey)
       $("keys").textContent = "Strg + Alt + Y · systemweit · alle";
     if (msg.offline) {
+      applySnapshot({});
       for (const p of pending.values()) p.reject(Error("Python-Brücke prüfen"));
       pending.clear();
     }
@@ -162,8 +163,7 @@ function render() {
       : "Was möchtest du wissen?";
   $("input").value = s.draft;
   for (const r of roles) $(r).setAttribute("aria-pressed", r === role);
-  for (const k of ["mode", "size", "gpu", "style", "language", "magic", "lead"])
-    $(k).value = v[k];
+  paintPrefs();
   $("chat").replaceChildren();
   for (const m of s.history.length
     ? s.history
@@ -209,7 +209,12 @@ async function init() {
   for (const r of roles) {
     sessions[r] = { history: [], draft: "", mode: "chat" };
     conf[r] = {
-      size: 88,
+      width: 640,
+      height: 320,
+      center: 1,
+      autoMagic: true,
+      vision: true,
+      navigator: 0,
       mode: "still",
       gpu: "qwen",
       style: "normal",
@@ -217,6 +222,9 @@ async function init() {
       lead: 160,
       language: "deu+eng",
       ...saved[r],
+      size: saved[r]?.width
+        ? saved[r].size
+        : Math.round((saved[r]?.size || 114) / 1.14 / 5) * 5,
     };
     const b = document.createElement("button"),
       img = document.createElement("img");
@@ -245,31 +253,13 @@ async function init() {
   }
   $("dictate").onclick = () => voice(role, "record");
   $("speak").onclick = () => voice(role, "speak");
-  $("autoSpeak").onchange = () => {
-    conf[role].autoSpeak = $("autoSpeak").checked;
-    browser.storage.local.set({ [role]: conf[role] });
-  };
   $("master").onclick = () => grant("all", "toggle");
   $("lock").onclick = () => grant("all", "lock");
   $("toggle").onclick = () => grant(role, "toggle");
-  browser.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local") return;
-    for (const r of roles)
-      if (changes[r]?.newValue) Object.assign(conf[r], changes[r].newValue);
-    $("size").value = conf[role].size;
-  });
   $("analysis").onclick = () => selectPanel({ role, section: "analysis" });
   $("dialog").onclick = () => selectPanel({ role, section: "chat" });
   $("options").onclick = () => ($("settings").open = !$("settings").open);
   $("input").oninput = () => (sessions[role].draft = $("input").value);
-  for (const k of ["mode", "size", "gpu", "style", "language", "magic", "lead"])
-    $(k).onchange = () => {
-      conf[role][k] = ["size", "lead"].includes(k)
-        ? Number($(k).value)
-        : $(k).value;
-      browser.storage.local.set({ [role]: conf[role] });
-      talk("prefs", conf).catch(() => {});
-    };
   $("show").onclick = async () => {
     try {
       const t = await tab();
@@ -293,7 +283,7 @@ async function init() {
       notify("Bereich ziehen · bis 960 × 640 · Esc bricht ab");
       const rect = await browser.tabs.sendMessage(start.id, {
         op: "select",
-        magic: conf[r].magic,
+        magic: conf[r].autoMagic ? conf[r].magic : "raw",
       });
       if (!rect) return "Abgebrochen oder zu groß.";
       try {
@@ -340,6 +330,7 @@ async function init() {
         image,
         gpu: conf[r].gpu,
         language: conf[r].language,
+        vision: conf[r].vision,
       });
       if (epoch !== t || s.image !== image) return "Verworfen";
       s.screen = { surface: data.surface, text: data.text };
@@ -350,6 +341,8 @@ async function init() {
       const message = s.draft.trim(),
         screen = s.screen;
       if (!message && !screen) return "Bitte Nachricht eingeben.";
+      const generation = links[r];
+      const targetHistory = s.history;
       const reply = await call(r, "chat", {
         mode: s.mode,
         style: conf[r].style,
@@ -366,13 +359,24 @@ async function init() {
         history: s.history.slice(-8),
         ...(screen && s.mode === "chat" ? { screen } : {}),
       });
-      s.history.push(
-        {
-          role: "user",
-          content: message || (screen ? "Bild · " + screen.surface : ""),
-        },
-        { role: "assistant", content: reply.value.slice(0, 4000) },
-      );
+      const question = message || (screen ? "Bild · " + screen.surface : "");
+      const response = reply.value.slice(0, 4000);
+      if (generation) {
+        const shared = await sync(r, {
+          action: "turn",
+          generation,
+          question,
+          reply: response,
+        });
+        if (!shared)
+          return (
+            "Kopplung geändert · Antwort nicht synchronisiert: " + response
+          );
+      } else
+        targetHistory.push(
+          { role: "user", content: question },
+          { role: "assistant", content: response },
+        );
       if (s.draft.trim() === message) s.draft = "";
       if (conf[r].autoSpeak && role === r && !voiceBusy)
         setTimeout(() => {
@@ -381,6 +385,13 @@ async function init() {
       s.image = s.screen = null;
     });
   browser.runtime.onMessage.addListener(async (msg, sender) => {
+    if (roles.includes(msg.zoom) && sender.tab?.id === (await tab()).id) {
+      const size = Math.max(
+        50,
+        Math.min(225, conf[msg.zoom].size + (msg.step === 1 ? 5 : -5)),
+      );
+      return setField(msg.zoom, "size", size);
+    }
     if (roles.includes(msg.pick) && sender.tab?.id === (await tab()).id) {
       role = msg.pick;
       render();
@@ -388,5 +399,6 @@ async function init() {
     }
   });
   render();
+  await startProfiles();
 }
 start();

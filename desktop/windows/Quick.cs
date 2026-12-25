@@ -296,11 +296,12 @@ partial class Trio
         {
             bool again = following == this || fromCapture || resume;
             Stop();
-            if (desk == null)
+            if (page == null)
                 Build();
             if (bubble == null)
                 MakeBubble();
-            desk.Hide();
+            if (DeskVisible)
+                desk.Hide();
             hidden = false;
             resume = again;
             tx = x;

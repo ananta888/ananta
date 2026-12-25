@@ -73,7 +73,7 @@ browser.commands.onCommand.addListener((role) => {
     native?.postMessage({ op: "grant", role, action: "toggle" });
 });
 
-browser.runtime.onMessage.addListener(async (msg, sender) => {
+browser.runtime.onMessage.addListener((msg, sender) => {
   const source = sender.tab;
   if (
     !source ||
@@ -94,9 +94,11 @@ browser.runtime.onMessage.addListener(async (msg, sender) => {
   );
   if (existing) {
     existing.postMessage({ open: event });
+    if (existing.sender.tab?.windowId)
+      return browser.windows.update(existing.sender.tab.windowId, { focused: true });
     return;
   }
   const url =
     browser.runtime.getURL("panel.html") + "?" + new URLSearchParams(event);
-  await browser.windows.create({ url, type: "popup", width: 410, height: 810 });
+  return browser.windows.create({ url, type: "popup", width: 410, height: 810 });
 });
