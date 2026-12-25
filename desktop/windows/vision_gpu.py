@@ -7,12 +7,69 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-PROFILES = ("qwen", "inkling")
+PROFILES = ("qwen", "inkling", "qwen4")
+GPU_MIB = {"qwen": 5120, "inkling": 23552, "qwen4": 39168}
+CPU_CAP = {"inkling": 3584, "qwen4": 4096}
+
+
+def select_mode(profile, headroom, demand_available):
+    if headroom >= GPU_MIB[profile]:
+        return "vulkan"
+    if profile in CPU_CAP and demand_available and headroom >= CPU_CAP[profile] + 1792:
+        return "cpu"
+    return "memory"
+
+
+def model_files(profile, root, models):
+    if profile == "inkling":
+        folder = models / "Inkling-2"
+        return folder / "Inkling-2-Mini-IQ4_NL.gguf", folder / "mmproj-Inkling-2-Mini-Q8_0.gguf"
+    if profile == "qwen4":
+        folder = models / "Qwen-4"
+        return folder / "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", folder / "mmproj-F16.gguf"
+    if profile == "qwen":
+        return root / "Qwen3-VL-2B-Instruct-Q8_0.gguf", root / "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"
+    raise ValueError("invalid profile")
+
+
+def available():
+    import ctypes as c
+
+    memory = (c.c_ulonglong * 8)()
+    memory[0] = 64
+    if not c.windll.kernel32.GlobalMemoryStatusEx(c.byref(memory)):
+        raise OSError("memory probe failed")
+    return min(memory[2], memory[4]) >> 20
+
+
+def supervise(child, reserve, cap):
+    import ctypes as c
+
+    if cap:
+        # Keep file-backed pages evictable even on a shared-memory GPU.
+        if not c.windll.kernel32.SetProcessWorkingSetSizeEx(
+            c.c_void_p(int(child._handle)), c.c_size_t(16 << 20), c.c_size_t(cap << 20), 4
+        ):
+            raise OSError("cannot limit working set")
+
+    def monitor():
+        while child.poll() is None:
+            try:
+                if available() >= reserve + 512:
+                    time.sleep(0.2)
+                    continue
+            except OSError:
+                pass
+            child.terminate()
+            return
+
+    threading.Thread(target=monitor, daemon=True).start()
 
 
 def windows_job():
@@ -52,15 +109,22 @@ def windows_job():
 def windows(profile):
     windows_job()
     root = Path(os.environ["LOCALAPPDATA"]) / "AnantaTrio/vision-vk"
-    if profile == "inkling":
-        folder = Path.home() / "Projekte/Lokale-KI-Windows/native/models/Inkling-2"
-        model = folder / "Inkling-2-Mini-IQ4_NL.gguf"
-        proj = folder / "mmproj-Inkling-2-Mini-Q8_0.gguf"
-    else:
-        model = root / "Qwen3-VL-2B-Instruct-Q8_0.gguf"
-        proj = root / "mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf"
+    models = Path.home() / "Projekte/Lokale-KI-Windows/native/models"
+    model, proj = model_files(profile, root, models)
+    if not (model.is_file() and proj.is_file()):
+        return print("missing", flush=True)
+    if profile == "qwen4":
+        second = model.with_name(model.name.replace("00001-of", "00002-of"))
+        if model.stat().st_size != 20516282464 or not second.exists() or second.stat().st_size != 11520258240:
+            return print("missing", flush=True)
+    reserve, budget = map(int, sys.argv[2:])
+    demand = root / "demand/llama-server.exe"
+    mode = select_mode(profile, min(budget, available() - reserve), demand.is_file())
+    if mode == "memory":
+        return print(mode, flush=True)
+    cpu = mode == "cpu"
     key = secrets.token_hex(32)
-    port = 9947 if profile == "qwen" else 9948
+    port = 9947 + PROFILES.index(profile)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def fetch(path, content=None):
@@ -69,17 +133,17 @@ def windows(profile):
             data=content,
             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
         )
-        with opener.open(req, timeout=50) as result:
+        with opener.open(req, timeout=145 if content else 2) as result:
             return result.read()
 
     args = [
-        str(root / "build/bin/llama-server.exe"),
+        str(demand if cpu else root / "build/bin/llama-server.exe"),
         "--host",
         "127.0.0.1",
         "--port",
         str(port),
         "--device",
-        "Vulkan0",
+        "none" if cpu else "Vulkan0",
         "-m",
         str(model),
         "--mmproj",
@@ -89,17 +153,20 @@ def windows(profile):
         "--decision-media-cache",
         "0",
         "-c",
-        "8192",
+        "2048" if cpu else "8192",
         "-t",
         "4",
         "-ngl",
-        "99",
+        "0" if cpu else "99",
         "-fa",
         "on",
         "--no-webui",
         "--offline",
         "--no-warmup",
     ]
+    args.extend(["--parallel", "1", "-b", "256", "-ub", "128"])
+    if cpu:
+        args.extend(["--no-repack", "--load-mode", "mmap", "--lazy-mode", "on", "--no-mmproj-offload"])
     with subprocess.Popen(
         args,
         env=dict(os.environ, LLAMA_API_KEY=key),
@@ -109,6 +176,7 @@ def windows(profile):
         creationflags=subprocess.CREATE_NO_WINDOW,
     ) as child:
         try:
+            supervise(child, reserve, CPU_CAP[profile] if cpu else 0)
             for _ in range(240):
                 if child.poll() is not None:
                     return
@@ -122,7 +190,7 @@ def windows(profile):
                     time.sleep(0.25)
             else:
                 return
-            print("ready", flush=True)
+            print(mode, flush=True)
             for request in sys.stdin.buffer:
                 try:
                     data = fetch("v1/decision", base64.b64decode(request))
@@ -152,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/health" or self.server.worker.poll() is not None:
             return self.send(503)
-        self.send(200, json.dumps({"status": "ok", "gpu": self.server.profile}).encode())
+        self.send(200, json.dumps({"status": "ok", "gpu": self.server.profile, "mode": self.server.mode}).encode())
 
     def do_POST(self):
         if self.path != "/v1/decision" or not hmac.compare_digest(
@@ -171,7 +239,17 @@ class Handler(BaseHTTPRequestHandler):
         result = p.stdout.readline().strip()
         if not result or result == b"error":
             return self.send(503)
+        self.server.last_used = time.monotonic()
         self.send(200, base64.b64decode(result, validate=True))
+
+
+def resources():
+    if not Path(__file__).with_name("limits.py").is_file():
+        return 20480, 46080
+    from limits import POLICY, stats
+
+    reserve = int(POLICY["reserve_mib"])
+    return reserve, min(int(POLICY["standard_mib"]), stats()["available_mib"] - reserve)
 
 
 def relay(profile):
@@ -180,17 +258,31 @@ def relay(profile):
     script = subprocess.check_output(["wslpath", "-w", str(Path(__file__).resolve())], text=True).strip()
     with HTTPServer(("127.0.0.1", 8096), Handler) as server:
         server.profile = profile
-        with subprocess.Popen([python, "-I", script, profile], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
-            if p.stdout.readline().strip() != b"ready":
-                return
+        # Windows releases the former worker's mappings asynchronously.
+        for attempt in range(7):
+            reserve, budget = resources()
+            if select_mode(profile, budget, True) != "memory" or attempt == 6:
+                break
+            time.sleep(0.65)
+        command = [python, "-I", script, profile, str(reserve), str(budget)]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+            mode = p.stdout.readline().strip().decode()
+            if mode not in ("vulkan", "cpu"):
+                sys.exit({"memory": 42, "missing": 43}.get(mode, 44))
+            server.mode = mode
             server.worker = p
             server.timeout = 2
-            while p.poll() is None:
-                server.handle_request()
+            server.last_used = time.monotonic()
+            idle = 120 if mode == "cpu" else 300
+            try:
+                while p.poll() is None and time.monotonic() - server.last_used < idle:
+                    server.handle_request()
+            finally:
+                p.stdin.close()
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in PROFILES:
+    if len(sys.argv) != (4 if os.name == "nt" else 2) or sys.argv[1] not in PROFILES:
         sys.exit(2)
     if os.name == "nt":
         windows(sys.argv[1])

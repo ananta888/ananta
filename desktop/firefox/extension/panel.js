@@ -334,7 +334,9 @@ async function init() {
       });
       if (epoch !== t || s.image !== image) return "Verworfen";
       s.screen = { surface: data.surface, text: data.text };
-      return data.surface + " · " + (data.text || "Kein lesbarer Text");
+      return [data.runtime, data.surface, data.text || "Kein lesbarer Text"]
+        .filter(Boolean)
+        .join(" · ");
     });
   $("send").onclick = () =>
     run(async (r, s) => {

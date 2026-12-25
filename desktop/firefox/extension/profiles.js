@@ -20,7 +20,7 @@ const choices = {
   style: ["normal", "brief", "deep"],
   mode: ["play", "follow", "predict", "lurk", "still"],
   magic: ["adaptive", "block", "border", "line", "raw"],
-  gpu: ["qwen", "inkling"],
+  gpu: ["qwen", "inkling", "qwen4"],
 };
 const switches = ["vision", "autoMagic", "autoSpeak"];
 const localHistory = {},

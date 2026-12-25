@@ -214,13 +214,13 @@ partial class Trio
                     SetPicture(null, null);
                 Remember(WithImage(message, description, text),
                          "[Bild · " + description + "]" + (message.Length == 0 ? "" : "\n" + message), reply, message);
-                note.Text = description + " · Antwort erhalten";
+                note.Text = visionStatus + " · " + description;
                 React("waving");
             }
             catch
             {
-                note.Text = fromScreen ? "Bildanfrage fehlgeschlagen. Bitte erneut auswählen."
-                                       : "Anfrage fehlgeschlagen. Bild bleibt im Entwurf.";
+                note.Text = visionStatus + (fromScreen ? " · Bitte erneut auswählen."
+                                                       : " · Bild bleibt im Entwurf.");
                 React("failed");
             }
             finally

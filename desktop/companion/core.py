@@ -24,7 +24,7 @@ def handle(request, hub, desktop):
     if op == "chat":
         body = {key: request[key] for key in ("message", "history", "mode", "screen", "style") if key in request}
         return hub(op, role, body)
-    if op != "analyse" or request.get("gpu") not in ("qwen", "inkling"):
+    if op != "analyse" or request.get("gpu") not in ("qwen", "inkling", "qwen4"):
         raise ValueError("Unbekannte Aktion")
     from PIL import Image
 
@@ -41,9 +41,23 @@ def handle(request, hub, desktop):
         raise ValueError()
     text = hub("ocr", role, {"image": image, "language": lang})
     scene = hub("vision", role, {"image": image, "gpu": request["gpu"]}) if request.get("vision", True) else {}
+    status = {
+        "vision_memory": "Zu wenig freier Speicher",
+        "vision_missing": "Modelldatei fehlt",
+        "vision_start": "Start fehlgeschlagen",
+        "vision_busy": "Vision belegt, bitte erneut versuchen",
+    }
+    runtime = {}
+    if scene.get("mode") in ("cpu", "vulkan"):
+        name = {"qwen": "Qwen3-VL", "inkling": "Inkling 2 Mini", "qwen4": "Qwen4 35B"}[request["gpu"]]
+        runtime["runtime"] = name + (" · CPU" if scene["mode"] == "cpu" else " · Radeon")
+    elif scene.get("error"):
+        runtime["runtime"] = status.get(scene["error"], "Vision nicht verfügbar")
+        if not text.get("value"):
+            return {"error": runtime["runtime"]}
     if not text.get("value") and not scene.get("value"):
         raise ValueError("Keine sichere Zuordnung. Prüfe OCR und Vision Decision.")
-    return {"text": text.get("value", "")[:4000], "surface": scene.get("value") or "unknown"}
+    return {"text": text.get("value", "")[:4000], "surface": scene.get("value") or "unknown", **runtime}
 
 
 class Grants:

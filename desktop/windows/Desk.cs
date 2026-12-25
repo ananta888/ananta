@@ -165,12 +165,16 @@ partial class Trio
             proc.StandardInput.BaseStream.Write(payload, 0, payload.Length);
             proc.StandardInput.Close();
             var output = proc.StandardOutput.ReadToEndAsync();
-            if (!proc.WaitForExit(115000))
+            if (!proc.WaitForExit(op == "vision" ? 240000 : 115000))
             {
                 proc.Kill();
                 throw new IOException();
             }
             var result = Json().Deserialize<Dictionary<string, object>>(output.Result);
+            if (op == "vision" && diagnostics != null && result != null)
+                foreach (var key in new[] { "mode", "error" })
+                    if (result.ContainsKey(key))
+                        diagnostics[key] = result[key];
             if (result == null || !result.ContainsKey("value"))
                 throw new IOException();
             if (diagnostics != null)
@@ -271,10 +275,39 @@ partial class Trio
         CheckBox vision;
         int visionModel;
         ComboBox visionPicker;
-        Task<string> ClassifyImage(string image)
+        string visionStatus = "";
+        static readonly string[] visionKeys = { "qwen", "inkling", "qwen4" };
+        static readonly string[] visionNames = { "Qwen3-VL 2B", "Inkling 2 Mini", "Qwen4 35B A3B" };
+        async Task<string> ClassifyImage(string image)
         {
-            var gpu = visionModel == 1 ? "inkling" : "qwen";
-            return Task.Run(() => Call("vision", id, new { image = image, gpu = gpu }));
+            int index = visionModel;
+            var gpu = visionKeys[index];
+            var info = new Dictionary<string, object>();
+            visionStatus = visionNames[index] + " · nicht verfügbar";
+            try
+            {
+                string value = await Task.Run(() => Call("vision", id, new { image = image, gpu = gpu }, null, info));
+                object mode;
+                if (info.TryGetValue("mode", out mode))
+                    visionStatus = visionNames[index] + (Convert.ToString(mode) == "cpu" ? " · CPU" : " · Radeon");
+                return value;
+            }
+            catch
+            {
+                object error;
+                info.TryGetValue("error", out error);
+                string reason;
+                switch (Convert.ToString(error))
+                {
+                case "vision_memory": reason = "Zu wenig freier Speicher"; break;
+                case "vision_missing": reason = "Modelldatei fehlt"; break;
+                case "vision_busy": reason = "Vision belegt, bitte erneut versuchen"; break;
+                case "vision_start": reason = "Start fehlgeschlagen"; break;
+                default: reason = "Vision nicht verfügbar"; break;
+                }
+                visionStatus = visionNames[index] + " · " + reason;
+                throw;
+            }
         }
         TextBlock note;
         int w = 640, h = 320;
@@ -612,9 +645,10 @@ partial class Trio
                 new CheckBox { Content = "Beim Lesen zusätzlich Vision Decision nutzen", Margin = new Thickness(5) };
             config.Children.Add(Label("Vision Decision · lokales Bildmodell"));
             visionPicker = new ComboBox {
-                ItemsSource = new[] { "Qwen3-VL 2B · Radeon · schnell", "Inkling 2 Mini · Radeon" },
+                ItemsSource = visionNames,
                 SelectedIndex = visionModel, Margin = new Thickness(5) };
             config.Children.Add(visionPicker);
+            config.Children.Add(Label("Automatisch · Radeon bevorzugt. Inkling und Qwen4 können bei wenig Speicher lokal auf der CPU laufen. Der Wechsel erfolgt beim nächsten Bild."));
             config.Children.Add(Label("Gilt für gesendete Bilder und optional fürs Lesen. Ein Wechsel lädt das Modell neu und kann einige Sekunden dauern."));
             config.Children.Add(vision);
             config.Children.Add(Chip("Diagnoseordner öffnen", OpenDiagnostics,
@@ -780,8 +814,8 @@ partial class Trio
                     catch
                     {
                     }
-                    answer.Text = labels.ContainsKey(value) ? "Vision vermutet: " + labels[value]
-                                                            : "Vision nicht verfügbar oder keine sichere Zuordnung.";
+                    answer.Text = visionStatus + (labels.ContainsKey(value) ? " · " + labels[value]
+                                                                                 : " · Keine sichere Zuordnung");
                 }
             }
             finally

@@ -18,7 +18,7 @@ def hub(op, role, body):
             ["wsl.exe", "-d", "Ubuntu", "--cd", "~", "--exec", "python3", ".local/state/ananta/trio/bridge.py"],
             input=payload,
             capture_output=True,
-            timeout=125,
+            timeout=240 if op == "vision" else 125,
             check=True,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )

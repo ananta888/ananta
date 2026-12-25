@@ -2,6 +2,10 @@
 
 Im Repository-Stamm erstellt `python3 desktop/firefox/package.py /pfad/zur/ausgabe` ein Paket mit den vorhandenen Animationen, der Erweiterung und den Python-Modulen für die lokale Anbindung. Als Ziel ein separates Verzeichnis außerhalb des Checkouts wählen.
 
+## Bildmodelle ab 0.5
+
+Unter **Einstellungen → Bildmodell** pro Figur Qwen3-VL, Inkling 2 Mini oder Qwen4 35B A3B auswählen und **Vision beim Lesen** aktivieren. Bei einer gekoppelten Figur gilt die Auswahl auch für die Windows-App ab dieser Version. Nur die Bildklassifikation nutzt diese Einstellung. [Speicherbedarf und lokale Installation](../windows/README.md#arbeitsspeicher-für-vision-decision) beschreibt das Windows-Profil. macOS verwendet weiterhin das Modell des dortigen Hubs.
+
 ## Gemeinsame Profile ab 0.4
 
 Windows-App starten und die neue Python-Brücke über `install.py` einrichten. Im selben Windows-Konto koppelt sich das geöffnete Firefox-Panel standardmäßig mit allen drei Figuren. Das gilt auch für weitere Firefox-Profile dieses Windows-Kontos mit derselben Erweiterung. Die Verbindung läuft über eine lokale Named Pipe. Sie verwendet keinen Netzwerkport. Ein Ananta-Login auf einem anderen Gerät stellt keine Verbindung her.

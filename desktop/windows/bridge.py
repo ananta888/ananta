@@ -24,7 +24,7 @@ def call():
         path += "/ocr"
     elif req["op"] == "vision":
         gpu = body.get("gpu", "qwen")
-        if gpu not in ("qwen", "inkling"):
+        if gpu not in ("qwen", "inkling", "qwen4"):
             raise ValueError()
         path = "/v1/vision/decision"
         body = {"task": "screen-region-v1", "images": [body["image"]]}
@@ -62,7 +62,7 @@ def call():
                 hub + path,
                 json=body,
                 headers={"Authorization": "Bearer " + token},
-                timeout=60,
+                timeout=155 if req["op"] == "vision" else 60,
                 allow_redirects=False,
             )
 
@@ -70,8 +70,19 @@ def call():
             if not starter.is_file():
                 raise ValueError("local GPU service missing")
             with (profile / "vision.lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                subprocess.run([str(starter), gpu], check=True, stdout=subprocess.DEVNULL, timeout=60)
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return {"error": "vision_busy"}
+                started = subprocess.run([str(starter), gpu], stdout=subprocess.DEVNULL, timeout=70)
+                if started.returncode:
+                    return {
+                        "error": {42: "vision_memory", 43: "vision_missing"}.get(started.returncode, "vision_start")
+                    }
+                state = session.get("http://127.0.0.1:8096/health", timeout=3, allow_redirects=False).json()
+                if state.get("gpu") != gpu or state.get("mode") not in ("cpu", "vulkan"):
+                    return {"error": "vision_start"}
+                runtime = {"model": gpu, "mode": state["mode"]}
                 res = send()
         else:
             res = send()
@@ -82,8 +93,8 @@ def call():
         if req["op"] == "vision":
             field = data.get("fields", {}).get("surface", {})
             if field.get("hub_action") in ("confirm", "act"):
-                return {"value": field.get("value")}
-            return {"value": ""}
+                return {"value": field.get("value"), **runtime}
+            return {"value": "", **runtime}
         if req["op"] == "ocr":
             return {
                 "value": data["text"],
