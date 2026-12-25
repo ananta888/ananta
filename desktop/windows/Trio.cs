@@ -184,6 +184,8 @@ partial class Trio
                                Title = names[i] + " · " + roles[i] };
             win.MouseLeftButtonDown += (o, e) =>
             {
+                if (pointing == this)
+                    ClearTail();
                 var start = F.Cursor.Position;
                 drag = true;
                 try
@@ -203,11 +205,17 @@ partial class Trio
                     Open(0);
             };
             win.MouseRightButtonUp += (o, e) =>
-            { Menu(); };
+            {
+                e.Handled = true;
+                if ((F.Control.ModifierKeys & F.Keys.Control) != 0)
+                    Open(2);
+                else
+                    Menu();
+            };
             win.MouseEnter += (o, e) =>
             {
-                picture.ToolTip =
-                    names[id] + " · " + roles[id] + "\n" + status + "\nKlick · Chat    Rechtsklick · Aktionen";
+                picture.ToolTip = names[id] + " · " + roles[id] + "\n" + status +
+                                  "\nKlick · Chat    Rechtsklick · Aktionen\nStrg+Rechtsklick · Konfiguration";
             };
             win.Closing += (o, e) =>
             {
@@ -265,6 +273,17 @@ partial class Trio
         }
         public void Tick(DateTime now, D.Point m)
         {
+            if (pointing == this)
+            {
+                if (DateTime.UtcNow >= expires || hidden)
+                    ClearTail();
+                else
+                {
+                    if (!win.IsVisible)
+                        win.Show();
+                    return;
+                }
+            }
             if (drag || reading || menuOpen)
                 return;
             var screen = F.Screen.FromPoint(new D.Point((int)x + size / 2, (int)y + size / 2));
@@ -277,13 +296,13 @@ partial class Trio
             }
             if (!win.IsVisible)
                 win.Show();
-            if (!b.Contains((int)tx + size / 2, (int)ty + size / 2))
+            if (following != this && !b.Contains((int)tx + size / 2, (int)ty + size / 2))
                 Home();
             if (following == this)
             {
                 Track(m);
             }
-            else if (!locked && !pinned)
+            else if (!locked && !pinned && (F.Control.ModifierKeys & F.Keys.Control) == 0)
             {
                 bool near = Math.Abs(m.X - x - size / 2) < size * .74 && Math.Abs(m.Y - y - size / 2) < size * .74;
                 if (near && avoid == default(DateTime))
@@ -309,6 +328,8 @@ partial class Trio
                 y += dy * f;
                 Place();
             }
+            if (following == this)
+                DrawTail(false);
             string state = dist > 1 ? (dx < 0 ? "running-left" : "running-right") : now < until ? action : "idle";
             if (!clips.ContainsKey(state))
                 state = state == "review" ? "running" : "idle";

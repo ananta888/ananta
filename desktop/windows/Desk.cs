@@ -76,6 +76,7 @@ partial class Trio
     }
     static void Stop()
     {
+        ClearTail();
         if (following == null)
             return;
         following = null;
@@ -105,7 +106,7 @@ partial class Trio
                 {
                     g.CopyFromScreen(rect.Location, D.Point.Empty, rect.Size);
                     bmp.Save(buffer, D.Imaging.ImageFormat.Png);
-                    target.Scan("data:image/png;base64," + Convert.ToBase64String(buffer.ToArray()));
+                    target.Scan(rect, "data:image/png;base64," + Convert.ToBase64String(buffer.ToArray()));
                 }
             }
             catch
@@ -119,7 +120,7 @@ partial class Trio
         };
         t.Start();
     }
-    static string Call(string op, int id, object body)
+    static string Call(string op, int id, object body, List<Pet.Word> layout = null)
     {
         var psi = new ProcessStartInfo("wsl.exe",
                                        "-d Ubuntu --cd ~ --exec python3 .local/state/ananta/trio/bridge.py") {
@@ -140,6 +141,8 @@ partial class Trio
             var result = Json().Deserialize<Dictionary<string, object>>(output.Result);
             if (result == null || !result.ContainsKey("value"))
                 throw new IOException();
+            if (layout != null && result.ContainsKey("words"))
+                layout.AddRange(Json().ConvertToType<List<Pet.Word>>(result["words"]));
             return Convert.ToString(result["value"]) +
                    (result.ContainsKey("truncated") && (bool)result["truncated"] ? "\n[gekürzt]" : "");
         }
@@ -174,10 +177,13 @@ partial class Trio
                 g.Clear(D.Color.White);
                 g.DrawString("ANANTA 123", font, D.Brushes.Black, 12, 12);
                 bmp.Save(data, D.Imaging.ImageFormat.Png);
+                var actual = new List<Pet.Word>();
                 if (!Call("ocr", 0,
                           new { image = "data:image/png;base64," + Convert.ToBase64String(data.ToArray()),
-                                language = "eng" })
-                         .Contains("ANANTA"))
+                                language = "eng" },
+                          actual)
+                         .Contains("ANANTA") ||
+                    actual.Count == 0 || actual[0].x < 40 || actual[0].x > 150)
                     return 3;
             }
         }
@@ -197,11 +203,20 @@ partial class Trio
     static void SelfTest()
     {
         var rect = Crop(new D.Rectangle(-1920, 0, 1920, 1080), new D.Point(-1, 5), 640, 320);
+        var list = new List<Pet.Word> { new Pet.Word { label = "Weiter", x = 85, y = 42, line = 1 },
+                                        new Pet.Word { label = "Speichern", x = 490, y = 81, line = 2 },
+                                        new Pet.Word { label = "unter", x = 570, y = 81, line = 2 } };
+        var focus = new D.Point(-90, 88);
+        if (Pet.PickTarget(list, "", rect, focus).x != -150 ||
+            Pet.PickTarget(list, "Speichern unter", rect, focus).x != -110 ||
+            Pet.PickTarget(list, "Unbekannt", rect, focus) != null)
+            throw new Exception();
         if (rect.Right != 0 || rect.Top != 0 || rect.Width != 640)
             throw new Exception();
         foreach (var p in pets)
         {
             p.Build();
+            p.CheckTail();
             p.desk.Close();
         }
     }
@@ -264,8 +279,9 @@ partial class Trio
         void Track(D.Point point)
         {
             var b = F.Screen.FromPoint(point).Bounds;
-            if (bar.IsMouseOver || (F.Control.ModifierKeys & F.Keys.Shift) != 0)
+            if (bar.IsMouseOver || (F.Control.ModifierKeys & (F.Keys.Shift | F.Keys.Control)) != 0)
                 return;
+            aim = point;
             area = Crop(b, point, w, h);
             outline.Width = area.Width / scale + 4;
             outline.Height = area.Height / scale + 4;
@@ -299,6 +315,7 @@ partial class Trio
             foreach (var p in pets)
                 if (p.desk != null)
                     p.desk.Hide();
+            aim = F.Cursor.Position;
             following = this;
             outline = new Window { Topmost = true,
                                    ShowInTaskbar = false,
@@ -313,6 +330,7 @@ partial class Trio
             row.Children.Add(Label(names[id] + "  ·  " + w + " × " + h + "  ·  Umschalt hält fest"));
             var capture = Btn("Lesen  ·  Strg+Alt+L", ReadArea);
             row.Children.Add(capture);
+            row.Children.Add(Btn("Einstellungen", () => Open(2)));
             row.Children.Add(Btn("Stopp", Stop));
             var b = F.Screen.FromPoint(F.Cursor.Position).WorkingArea;
             bar = new Window { Title = names[id] + " · Maus folgen",
@@ -333,6 +351,14 @@ partial class Trio
             outline.Show();
             var handle = Handle(outline);
             SetWindowLong(handle, -20, GetWindowLong(handle, -20) | 0x20 | 0x8000000);
+            bar.PreviewMouseRightButtonDown += (s, e) =>
+            {
+                if ((F.Control.ModifierKeys & F.Keys.Control) != 0)
+                {
+                    e.Handled = true;
+                    Open(2);
+                }
+            };
             bar.Show();
             handle = Handle(bar);
             bar.Closing += (s, e) =>
@@ -442,7 +468,16 @@ partial class Trio
             };
             var analysis = Tab("Analyse");
             analysis.Children.Add(Label("Text prüfen oder mit „Maus folgen“ einen Ausschnitt lesen."));
-            source = Box(150, false);
+            var targets = Row();
+            desired = new TextBox { Width = 205, MaxLength = 100, Padding = new Thickness(6), Margin = new Thickness(4),
+                                    ToolTip = "Beschriftung des gewünschten Ziels, z. B. Speichern" };
+            targets.Children.Add(desired);
+            locate = Btn("Ziel zeigen", Locate);
+            locate.IsEnabled = false;
+            targets.Children.Add(locate);
+            analysis.Children.Add(Label("Klickziel · leer für automatische Erkennung"));
+            analysis.Children.Add(targets);
+            source = Box(120, false);
             analysis.Children.Add(source);
             buttons = Row();
             buttons.Children.Add(Btn("Analysieren", () => Ask(true)));
@@ -459,6 +494,9 @@ partial class Trio
                                                {
                                                    if (!working)
                                                    {
+                                                       words.Clear();
+                                                       locate.IsEnabled = false;
+                                                       ClearTail();
                                                        source.Clear();
                                                        answer.Clear();
                                                    }
@@ -585,12 +623,18 @@ partial class Trio
                 working = false;
             }
         }
-        public async void Scan(string image)
+        public async void Scan(D.Rectangle rect, string image)
         {
             Open(1);
             working = true;
+            words.Clear();
+            locate.IsEnabled = false;
+            ClearTail();
             source.Clear();
             answer.Clear();
+            lastFocus = aim;
+            captureRect = rect;
+            captured = DateTime.UtcNow;
             source.IsReadOnly = true;
             bool classify = vision.IsChecked == true;
             note.Text = "Lese den Ausschnitt …";
@@ -599,13 +643,19 @@ partial class Trio
             {
                 try
                 {
-                    source.Text = await Task.Run(() => Call("ocr", id, new { image = image, language = lang }));
+                    var layout = new List<Word>();
+                    source.Text = await Task.Run(() => Call("ocr", id, new { image = image, language = lang }, layout));
+                    words = layout;
                     note.Text = source.Text.Length > 0 ? "Text vor dem Senden prüfen." : "Kein Text erkannt.";
                 }
                 catch
                 {
                     note.Text = "OCR nicht verfügbar. Ubuntu-Hub und Tesseract prüfen.";
                 }
+                locate.IsEnabled = words.Count > 0;
+                if (locate.IsEnabled && !hidden && !reading && following == null && desk.IsVisible &&
+                    tabs.SelectedIndex == 1)
+                    Locate();
                 if (classify)
                 {
                     var labels =

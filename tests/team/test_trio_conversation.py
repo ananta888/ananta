@@ -78,6 +78,8 @@ def test_trio_ocr(conversation):
     uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
     response = send({"language": "eng", "image": uri}, "luna/ocr")
     assert "ANANTA" in response.json["data"]["text"]
+    target = response.json["data"]["words"][0]
+    assert target["label"] == "ANANTA" and 45 < target["x"] < 125 and 10 < target["y"] < 60
     model.assert_not_called()
 
 
@@ -86,3 +88,11 @@ def test_trio_ocr_invalid(conversation, image):
     send, model = conversation
     assert send({"language": "eng", "image": image}, "ananta/ocr").status_code == 400
     model.assert_not_called()
+
+
+def test_word_coordinates_and_confidence():
+    data = routes._ocr_layout(
+        b"5\t1\t1\t1\t1\t1\t40\t80\t120\t40\t98.7\tSave\n5\t1\t1\t1\t2\t1\t4\t6\t20\t50\t35\tOther", 2
+    )
+    assert data["text"] == "Save\nOther"
+    assert data["words"] == [{"label": "Save", "line": 1, "x": 50, "y": 50}]

@@ -10,6 +10,14 @@ Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält a
 - Unter **Konfiguration** speicherst du Breite (100–1600), Höhe (40–1000), OCR-Sprache, Antwortlänge und Vision je Figur. Die Werte liegen unter %LOCALAPPDATA%\AnantaTrio. Die Auswahl bleibt auf dem Monitor unter dem Mauszeiger.
 - In **Analyse** kannst du den erkannten Text prüfen, bearbeiten und analysieren oder in einen Chatentwurf übernehmen. Strg+Enter sendet. Der Chat verwendet bis zu vier vorherige Frage-Antwort-Paare pro Figur. „Leeren“ löscht die jeweilige Ansicht im Arbeitsspeicher.
 
+## Klickziel und Schnellzugriff
+
+Halte **Strg** gedrückt, um die Schlange im Folgemodus zu erreichen. **Strg + Rechtsklick** auf die Figur oder ihre Folgeleiste öffnet direkt die Konfiguration. Die Leiste hat dafür auch eine Schaltfläche.
+
+Beim Folgen zeigt eine farbige Schwanzverlängerung auf den Mauszeiger. Erst nach **Lesen** sucht das Trio nach erkannten Beschriftungen im aufgenommenen Bereich. Ohne Vorgabe markiert die Schwanzspitze für neun Sekunden die dem Zeiger nächste bekannte Beschriftung wie „Weiter“ oder „Speichern“. Unter **Analyse → Klickziel** kannst du stattdessen den genauen Text eingeben und **Ziel zeigen** wählen. Das geht bis 45 Sekunden nach der Aufnahme. Bei Änderungen am Fenster erneut lesen.
+
+Die Empfehlung beruht auf OCR-Positionen und Beschriftungen. Das Trio kann normalen Text mit einer Schaltfläche verwechseln und erkennt reine Symbole auf diesem Weg nicht. Die Markierung lässt Mausklicks durch und führt selbst keinen Klick aus.
+
 ## Datenfluss und Grenzen
 
 Nur „Lesen“ nimmt Bildschirmdaten auf. Die App blendet ihre Fenster aus und übergibt den Ausschnitt im Speicher an die WSL-Brücke. Tesseract im lokalen Hub liest den Text. Optional klassifiziert [Vision Decision](../../docs/vision-decision-llamacpp.md) den Ausschnitt als Text, Code, Tabelle, Dialog, Fehlermeldung oder Sonstiges. Das erfordert einen freigegebenen Dienst und bei gesetzter Schema-Liste den Task screen-region-v1. Das Ergebnis ist ein Hinweis ohne Ausführungsrechte. Bei deaktiviertem Dienst bleibt OCR nutzbar.

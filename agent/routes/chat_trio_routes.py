@@ -140,13 +140,14 @@ def trio_ocr(name: str):
                 gray = source.convert("L")
                 if gray.width <= 900 and gray.height <= 600:
                     gray = gray.resize((gray.width * 2, gray.height * 2), Image.Resampling.LANCZOS)
+                factor = gray.width // source.width
                 gray.info.clear()
                 gray.save(clean, format="PNG")
         except (ValueError, SyntaxError, OSError, Image.DecompressionBombError):
             return jsonify(error="invalid_image"), 400
         try:
             result = subprocess.run(
-                ["tesseract", "stdin", "stdout", "-l", lang, "--psm", "6"],
+                ["tesseract", "stdin", "stdout", "-l", lang, "--psm", "6", "tsv"],
                 input=clean.getvalue(),
                 capture_output=True,
                 check=True,
@@ -154,7 +155,39 @@ def trio_ocr(name: str):
             )
         except (OSError, subprocess.SubprocessError):
             return jsonify(error="ocr_unavailable"), 503
-        content = result.stdout.decode("utf-8", errors="replace").strip()
-        return jsonify(status="success", data={"text": content[:4000], "truncated": len(content) > 4000})
+        return jsonify(status="success", data=_ocr_layout(result.stdout, factor))
     finally:
         _LIMIT.release()
+
+
+def _ocr_layout(tsv: bytes, factor: int) -> dict:
+    """Return original crop coordinates even when OCR read a scaled image."""
+    lines: list[str] = []
+    words = []
+    previous = None
+    for row in tsv.decode("utf-8", errors="replace").splitlines():
+        cols = row.split("\t", 11)
+        if len(cols) != 12 or cols[0] != "5" or not cols[11].strip():
+            continue
+        try:
+            x, y, width, height = (int(value) for value in cols[6:10])
+            score = int(float(cols[10]))
+        except (ValueError, OverflowError):
+            continue
+        line = cols[1:5]
+        text = cols[11].strip()
+        if previous != line:
+            lines.append("")
+            previous = line
+        lines[-1] += (" " if lines[-1] else "") + text
+        if score >= 65 and len(words) < 500:
+            words.append(
+                {
+                    "label": text[:100],
+                    "line": len(lines),
+                    "x": (2 * x + width) // (2 * factor),
+                    "y": (2 * y + height) // (2 * factor),
+                }
+            )
+    content = "\n".join(lines)
+    return {"text": content[:4000], "truncated": len(content) > 4000, "words": words}
