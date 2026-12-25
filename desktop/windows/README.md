@@ -10,13 +10,21 @@ Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält a
 - Unter **Konfiguration** speicherst du Breite (100–1600), Höhe (40–1000), OCR-Sprache, Antwortlänge und Vision je Figur. Die Werte liegen unter %LOCALAPPDATA%\AnantaTrio. Die Auswahl bleibt auf dem Monitor unter dem Mauszeiger.
 - In **Analyse** kannst du den erkannten Text prüfen, bearbeiten und analysieren oder in einen Chatentwurf übernehmen. Strg+Enter sendet. Der Chat verwendet bis zu vier vorherige Frage-Antwort-Paare pro Figur. „Leeren“ löscht die jeweilige Ansicht im Arbeitsspeicher.
 
-## Lokale Erkundung
+## Erkundung und Modellwahl
 
 Öffne per Rechtsklick das Menü einer Schlange oder das Infobereichssymbol und wähle **Erkundung für alle drei erlauben …**. Erst nach deiner Bestätigung dürfen die drei alle angeschlossenen Monitore erkunden. Beim nächsten Start ist die Freigabe wieder aus.
 
-Jede aktive Schlange prüft zeitversetzt höchstens alle 1,2 Sekunden ein Feld von bis zu 240 × 180 Pixeln um sich herum. Die App schätzt Fensterränder anhand von Fenstergeometrie und Kontrastwechseln. Die DSL regelt das Tempo auf freier Fläche, an Kanten und beim Wiederbesuch. Bei manueller Ausschnittwahl pausiert die Erkundung. Die Orientierung läuft lokal ohne OCR, Modell, Hub oder Bilddiagnose. Die App verwirft die Bilddaten nach jedem Blick.
+Jede aktive Schlange prüft zeitversetzt höchstens alle 1,2 Sekunden ein Feld von bis zu 240 × 180 Pixeln um sich herum. Die App schätzt Fensterränder anhand von Fenstergeometrie und Kontrastwechseln. Die DSL regelt das Tempo auf freier Fläche, an Kanten und beim Wiederbesuch. Bei manueller Ausschnittwahl pausiert die Erkundung. Die Kantenerkennung läuft lokal ohne OCR, Hub oder Bilddiagnose. Die App verwirft die Bilddaten nach jedem Blick.
 
 **Strg + Rechtsklick → Meine Karte** zeigt die besuchten Bereiche der jeweiligen Schlange. Jede merkt sich im Arbeitsspeicher bis zu 512 Rasterfelder mit 96 Pixeln Seitenlänge, Besuchshäufigkeit, Zeitpunkt und Kanten. Nach 30 Minuten berücksichtigt sie einen alten Eintrag nicht mehr. **Erkundung beenden und Karte löschen** beendet die Freigabe und leert alle drei Karten.
+
+Unter **Strg + Rechtsklick → Modell für die Erkundung** wählst du bei beendeter Erkundung pro Schlange ein Modell und speicherst es. Die Bewegungsregeln funktionieren auch allein. Für Empfehlungen erhält das Modell ausschließlich eine feste Aufgabenbeschreibung, den Geländetyp (frei, Kante oder wiederbesucht) und die Kantenrichtung. Es kann geradeaus, links, rechts oder entlang der Kante vorschlagen. Ausfälle lassen die lokalen Regeln weiterlaufen.
+
+- **Lokal** fragt standardmäßig Qwen3 4B über den Radeon-Dienst auf 127.0.0.1:1234 an, höchstens einmal pro Minute je Figur.
+- **Agent übernehmen** verwendet die Zuordnung in agent/services/task_scoped/trio_models.py. Infinity nutzt DeepSeek Flash, Ananta GPT-6.3 Astra Low und Luna Astra High. Alternativ ist jedes dieser Modelle einzeln wählbar. Externe Anfragen können Kosten verursachen und erfolgen höchstens einmal in fünf Minuten pro Figur. Die Startbestätigung nennt die betroffenen Figuren.
+- **Nur lokale Regeln** deaktiviert Modellanfragen für die Orientierung.
+
+Diese Auswahl lässt das Chatmodell und die Arbeitsaufträge unverändert. **Vision Decision** hat eine eigene Wahl je Figur für manuell gesendete Bilder oder optionales Lesen. Qwen3-VL 2B ist die schnelle Voreinstellung. Inkling 2 Mini benötigt mehr Speicher und Ladezeit. Alle drei teilen sich einen GPU-Dienst. Ein Modellwechsel lädt die Gewichte neu. Bei belegtem Dienst bleibt OCR nutzbar.
 
 ## Größe, Bewegung und Sichtfeld
 
@@ -47,7 +55,18 @@ Aktiviere **Maus folgen**. Halte auf dem Bildschirm die rechte Maustaste gedrüc
 - **Lesen** öffnet die Analyse zur Prüfung.
 - **Neu** oder **Esc** verwirft den Rahmen. Die Schlange folgt wieder mit ihrer gespeicherten Größe. Esc funktioniert auch während des Ziehens, sofern Windows die Taste freigibt.
 
-Beim Loslassen wird noch kein Bild aufgenommen. Der Inhalt wird erst beim Senden oder Lesen erfasst. Die Auswahl ist auf den Monitor des Startpunkts begrenzt. Die Mindestgröße beträgt 12 × 12 Pixel. Große Bilder werden proportional auf höchstens 1600 × 1000 Pixel verkleinert. Die Klickvorschläge werden wieder auf die tatsächlichen Bildschirmkoordinaten umgerechnet.
+**Magisch** berechnet eine Vorschau aus dem ursprünglichen Rahmen. Wechsle die Strategie in der Leiste und drücke erneut **Magisch**. **Original** stellt die eigene Auswahl wieder her. Unter **Strg + Rechtsklick → Magische Auswahl** kannst du pro Figur die Strategie speichern und das automatische Anpassen nach dem Ziehen einschalten.
+
+Die Reihenfolge ist eine Empfehlung nach Einsatzzweck, keine gemessene Genauigkeitsrangliste.
+
+1. **Adaptiv** ist voreingestellt und vergleicht Textgruppen und durchgehende Ränder.
+2. **Textblock** bündelt nahe, überlappende Zeilen eines Absatzes.
+3. **Rahmen** folgt sichtbaren rechteckigen Begrenzungen, etwa bei Dialogen.
+4. **Zeile** bevorzugt die Textzeile nahe der Auswahlmitte.
+
+Die Vorschau prüft Helligkeitsunterschiede lokal bis zu 128 Pixel seitlich und 96 Pixel ober- und unterhalb des Rahmens. Sie speichert oder sendet keine Bilder. Sie verzichtet auf eine Aufnahme, wenn das Suchfeld den ganzen Monitor oder mehr als drei Millionen Pixel umfassen würde. Ohne Treffer bleibt der ursprüngliche Rahmen. Prüfe den sichtbaren Bereich vor dem Lesen oder Senden. Erst dann erfolgt eine neue Aufnahme zur Analyse.
+
+ Die Auswahl ist auf den Monitor des Startpunkts begrenzt. Die Mindestgröße beträgt 12 × 12 Pixel. Große Bilder werden proportional auf höchstens 1600 × 1000 Pixel verkleinert. Die Klickvorschläge werden wieder auf die tatsächlichen Bildschirmkoordinaten umgerechnet.
 
 Im Folgemodus ersetzt diese Geste das übliche Ziehen mit der rechten Maustaste. Ein kurzer Rechtsklick wird beim Loslassen an dasselbe Fenster weitergegeben. Für Programme mit eigenen Rechtsziehgesten kannst du das Folgen über **Strg+Alt+X** beenden.
 
@@ -93,9 +112,15 @@ Die Dateien enthalten möglicherweise vertrauliche Informationen. Sie liegen unv
 
 1. Im Ordner desktop/windows unter Windows PowerShell ./build.ps1 ausführen. Erforderlich sind .NET Framework 4.8 und der Framework-Compiler. Der Build prüft Ressourcen, Fenster, Geometrie und Statuszuordnung. Die EXE läuft auch offline als animiertes Trio.
 2. In WSL **Ubuntu** einen lokalen Ananta-Hub dieses Repository-Stands auf 127.0.0.1:5000 mit Benutzeranmeldung betreiben. Python benötigt requests und Pillow, Tesseract benötigt die Sprachpakete deu und eng. ANANTA_TRIO_CHAT_MODEL setzt optional das Chatmodell im Hub. Sonst gilt die Hub-Voreinstellung.
-3. Im WSL-Checkout: mkdir -p ~/.local/state/ananta/trio und danach install -m 700 desktop/windows/bridge.py ~/.local/state/ananta/trio/bridge.py ausführen. Die Brücke nutzt das vorhandene private lokale Trio-Profil (hub/secrets/admin-password und kurzlebige session unter diesem Verzeichnis). Alternativ kann eine Datei user-token mit gültigem Benutzer-Token und Modus 600 im Profil liegen. Dieses Token hat Vorrang. Keine Zugangsdaten ins Repository legen.
+3. Im WSL-Checkout: mkdir -p ~/.local/state/ananta/trio und danach install -m 700 desktop/windows/{bridge.py,navigation.py} ~/.local/state/ananta/trio/ ausführen. Die Brücke nutzt das vorhandene private lokale Trio-Profil (hub/secrets/admin-password und kurzlebige session unter diesem Verzeichnis). Alternativ kann eine Datei user-token mit gültigem Benutzer-Token und Modus 600 im Profil liegen. Dieses Token hat Vorrang. Keine Zugangsdaten ins Repository legen.
 4. AnantaTrio.exe starten. Der spezielle lokale Profilstarter Ananta-Start.cmd setzt das vorhandene Ubuntu-Skript ~/.local/state/ananta/trio/online voraus. Die optionale Statusanimation liest alle zehn Sekunden /api/task-engine/status und verwendet andernfalls einen Healthcheck. Die Figurenzuordnung anhand des Aufgabentyps ist eine Heuristik.
 
 AnantaTrio.exe --test-hub sendet ein synthetisches OCR-Bild und eine kurze Testfrage an das konfigurierte Modell. Exitcode 0 bedeutet Erfolg. --smoke zeigt die Figuren für etwa zwei Sekunden, wenn noch keine Instanz läuft.
 
 AnantaTrio.exe --test-picture prüft mit einem erzeugten Fehlerdialog die Rückfrage und die Fortsetzung mit einem Entwurf gegen den konfigurierten Hub. Der Test benötigt OCR, Vision Decision und das Chatmodell. Er nimmt keine Bildschirmdaten auf.
+
+## Optionaler Vulkan-Dienst für Windows mit Ubuntu unter WSL
+
+Der mitgelieferte Starter ist für das lokale Trio-Profil ausgelegt. Er verwendet den authentifizierten Endpunkt des Hubs auf 127.0.0.1:8096. Die Datei vision.env im privaten Trio-Profil muss LLAMA_API_KEY passend zum Hub enthalten. Die Datei windows-python enthält den absoluten WSL-Pfad zur Windows-python.exe. Installiere vision-start und vision_gpu.py mit Modus 700 im selben Profil. Sichere einen vorhandenen Starter vor dem Austausch.
+
+Getestet wurde der llama.cpp-vision-decision-Fork inkling2 mit Stand 069490abb. Baue unter Windows im Developer Prompt mit Vulkan SDK per `cmake -G Ninja -S src -B build -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON` und `cmake --build build --target llama-server` unter %LOCALAPPDATA%/AnantaTrio/vision-vk. Lege Qwen3-VL-2B-Instruct-Q8_0.gguf und mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf dort ab. Die optionalen Inkling-Pfade stehen in vision_gpu.py. Das Skript setzt Vulkan0 voraus. Der Starter verwendet systemd im Benutzerkontext und beendet den Dienst nach 15 Minuten. Der nächste Aufruf startet ihn erneut. Die Windows-Prozesse sind über ein Jobobjekt an den Dienst gebunden.

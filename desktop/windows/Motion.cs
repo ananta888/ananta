@@ -131,6 +131,10 @@ partial class Trio
             mode = Value(data, 6, 0, 4, 0);
             center = Value(data, 7, 0, 2, 1);
             lead = Value(data, 8, 60, 320, 160);
+            visionModel = Value(data, 12, 0, 1, 0);
+            magic = Value(data, 10, 0, 4, 0);
+            autoMagic = Value(data, 11, 0, 1, 0) == 1;
+            navigator = Value(data, 9, 0, routes.Length - 1, 0);
         }
         void RestoreMotion()
         {
@@ -148,10 +152,10 @@ partial class Trio
         public void CheckPreferences()
         {
             ApplyMotion(new[] { 640, 320, 0, 0, 0 });
-            if (mode != 0 || percent != 100 || lead != 160 || center != 1)
+            if (magic != 0 || autoMagic || visionModel != 0 || navigator != 0 || mode != 0 || percent != 100 || lead != 160 || center != 1)
                 throw new Exception("Legacy profile");
-            ApplyMotion(new[] { 640, 320, 0, 0, 0, 50 + id * 75, id, 0, 120 });
-            if (mode != id || percent != 50 + id * 75 || lead != 120)
+            ApplyMotion(new[] { 640, 320, 0, 0, 0, 50 + id * 75, id, 0, 120, id + 1, 2, 1, 1 });
+            if (magic != 2 || !autoMagic || visionModel != 1 || navigator != id + 1 || mode != id || percent != 50 + id * 75 || lead != 120)
                 throw new Exception("Pet profile");
             ResizePet(225);
             if (win.Width != 256.5)

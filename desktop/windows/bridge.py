@@ -1,5 +1,6 @@
 """Single request over WSL stdin. Credentials stay in the local Ubuntu profile."""
 
+import fcntl
 import json
 import pathlib
 import subprocess
@@ -14,10 +15,17 @@ def call():
     if role not in ("infinity", "ananta", "luna"):
         raise ValueError()
     body = req["body"]
+    if req["op"] == "navigate":
+        from navigation import decide
+
+        return decide(role, body)
     path = "/api/chat/trio/" + role
     if req["op"] == "ocr":
         path += "/ocr"
     elif req["op"] == "vision":
+        gpu = body.get("gpu", "qwen")
+        if gpu not in ("qwen", "inkling"):
+            raise ValueError()
         path = "/v1/vision/decision"
         body = {"task": "screen-region-v1", "images": [body["image"]]}
     elif req["op"] != "chat":
@@ -48,15 +56,25 @@ def call():
             cache.write_text(token)
             cache.chmod(0o600)
         starter = profile / "vision-start"
-        if req["op"] == "vision" and starter.is_file():
-            subprocess.run([str(starter)], check=True, stdout=subprocess.DEVNULL, timeout=30)
-        res = session.post(
-            hub + path,
-            json=body,
-            headers={"Authorization": "Bearer " + token},
-            timeout=70,
-            allow_redirects=False,
-        )
+
+        def send():
+            return session.post(
+                hub + path,
+                json=body,
+                headers={"Authorization": "Bearer " + token},
+                timeout=60,
+                allow_redirects=False,
+            )
+
+        if req["op"] == "vision":
+            if not starter.is_file():
+                raise ValueError("local GPU service missing")
+            with (profile / "vision.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                subprocess.run([str(starter), gpu], check=True, stdout=subprocess.DEVNULL, timeout=60)
+                res = send()
+        else:
+            res = send()
         if res.status_code != 200:
             return {"error": str(res.status_code)}
         result = res.json()

@@ -19,12 +19,11 @@ partial class Trio
         {
             var answer = MessageBox.Show(
                 "Dürfen alle drei Schlangen auf allen Monitoren ihre direkte Umgebung erkunden?\n\nJe Figur " +
-                    "höchstens 240 × 180 Pixel pro Blick, etwa einmal pro Sekunde. Die Auswertung bleibt auf diesem " +
-                    "PC. " +
+                    "höchstens 240 × 180 Pixel pro Blick, etwa einmal pro Sekunde. " + RouteNotice() +
                     "Nur besuchte Felder und Kanten bleiben im Arbeitsspeicher. Keine Bilder im " +
                     "Diagnoseordner.\n\nZum " +
                     "Beenden erneut auf „Erkundung“ klicken.",
-                "Lokale Erkundung für diese Sitzung", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                "Erkundung für diese Sitzung", MessageBoxButton.YesNo, MessageBoxImage.Question,
                 MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes)
                 return;
@@ -44,7 +43,7 @@ partial class Trio
                 enabled ? "Erkundung beenden und Karte löschen" : "Erkundung für alle drei erlauben …";
         }
         if (tray != null)
-            tray.Text = enabled ? "Ananta · lokale Erkundung aktiv" : "Ananta · Desktop-Trio";
+            tray.Text = enabled ? "Ananta · Erkundung aktiv" : "Ananta · Desktop-Trio";
     }
     static void ForgetMap()
     {
@@ -265,6 +264,7 @@ partial class Trio
         }
         public void ResetExplore()
         {
+            ResetNavigator();
             visited.cells.Clear();
             samples = 0;
             heading = (id + 1) * 2.1;
@@ -287,7 +287,7 @@ partial class Trio
                 exploring ? "Erkundung beenden und Karte löschen" : "Erkundung für alle drei erlauben …";
             exploreInfo.Text = exploring ? "Aktiv · " + visited.cells.Count + " Felder für " + names[id] +
                                                " · pausiert im Einstellungsfenster"
-                                         : "Aus · lokal, ohne OCR, Chat oder Bildspeicherung";
+                                         : "Aus · keine automatische Bildübertragung";
         }
         void ExplorePanel(StackPanel config)
         {
@@ -296,6 +296,7 @@ partial class Trio
             config.Children.Add(exploreSwitch);
             exploreInfo = Label("");
             config.Children.Add(exploreInfo);
+            NavigatorPanel(config);
             footprints = new Footprints(this);
             mapPanel = new Expander { Header = "Meine Karte · hell besucht, dunkel Kante", Content = footprints,
                                       Margin = new Thickness(4) };
@@ -324,6 +325,9 @@ partial class Trio
         {
             double best = double.MinValue;
             D.Point choice = origin;
+            string turn = now < adviceExpires ? advice : null;
+            advice = null;
+            double preferred = heading + (turn == "LEFT" ? -Math.PI / 2 : turn == "RIGHT" ? Math.PI / 2 : 0);
             double direction = heading;
             for (int k = 0; k < 16; k++)
             {
@@ -337,11 +341,11 @@ partial class Trio
                     continue;
                 var prior = visited.Lookup(target, now);
                 double score = prior == null ? 9 : -prior.count * 3 + (prior.edges != BorderHint.None ? 1 : 0);
-                score += 2.5 * Math.Cos(angle - heading) + rng.NextDouble();
+                score += (turn == null ? 2.5 : 6) * Math.Cos(angle - preferred) + rng.NextDouble();
                 if ((edges & BorderHint.Vertical) != 0)
-                    score += 4 * Math.Abs(ay);
+                    score += (turn == "EDGE" ? 9 : 4) * Math.Abs(ay);
                 if ((edges & BorderHint.Horizontal) != 0)
-                    score += 4 * Math.Abs(ax);
+                    score += (turn == "EDGE" ? 9 : 4) * Math.Abs(ax);
                 if (Math.Abs(target.X - mouse.X) + Math.Abs(target.Y - mouse.Y) < size + 90)
                     score -= 18;
                 foreach (var p in pets)
@@ -391,6 +395,7 @@ partial class Trio
                 var visit = visited.Remember(origin, edges, now);
                 terrain = visit.count > 1 ? "revisit" : edges == BorderHint.None ? "open" : "edge";
                 var rule = rules.actions["explore/" + terrain];
+                Consult(now, edges);
                 var target = Destination(origin, screen.WorkingArea, mouse, now, edges, rule);
                 samples++;
                 var displays = F.Screen.AllScreens;

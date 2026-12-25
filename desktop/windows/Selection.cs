@@ -103,12 +103,23 @@ partial class Trio
             return true;
         }
         selection = SelectionState.Ready;
+        original = area;
+        int ticket = ++revision;
+        if (following.autoMagic && following.magic != 4)
+            outline.Dispatcher.BeginInvoke(new Action(() => {
+                if (ticket != revision) return;
+                DrawSelection();
+                Refine(following.magic);
+            }));
         return true;
     }
     static void ResetSelection()
     {
         if (escapeBound && bar != null)
             UnregisterHotKey(Handle(bar), 85);
+        revision++;
+        if (refining && outline != null) outline.Show();
+        refining = false;
         escapeBound = false;
         selection = SelectionState.Follow;
         if (choices != null)
@@ -128,7 +139,7 @@ partial class Trio
     }
     static void DrawSelection()
     {
-        if (!Selecting || following == null ||
+        if (refining || !Selecting || following == null ||
             (selection == SelectionState.Ready && choices != null && choiceButtons.Visibility == Visibility.Visible))
             return;
         if (selection == SelectionState.Drag)
@@ -147,6 +158,12 @@ partial class Trio
             sizeHint = Label("");
             sizeHint.VerticalAlignment = VerticalAlignment.Center;
             choiceButtons = Row();
+            strategy = new ComboBox { ItemsSource = strategies, SelectedIndex = following.magic, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3) };
+            choiceButtons.Children.Add(strategy);
+            var magicButton = Btn("Magisch", () => Refine(strategy.SelectedIndex));
+            magicButton.ToolTip = "Lokal bis zu 128 px um die ursprüngliche Auswahl prüfen";
+            choiceButtons.Children.Add(magicButton);
+            choiceButtons.Children.Add(Btn("Original", () => Refine(4)));
             choiceButtons.Children.Add(Btn("Senden", () => ReadArea(true)));
             choiceButtons.Children.Add(Btn("Lesen", ReadArea));
             choiceButtons.Children.Add(Btn("Neu", CancelSelection));
@@ -190,6 +207,7 @@ partial class Trio
     }
     static void TestSelection()
     {
+        CheckMagic();
         var bounds = new D.Rectangle(-1920, -200, 1920, 1080);
         var a = new D.Point(-1000, 400);
         var b = new D.Point(-1500, -120);

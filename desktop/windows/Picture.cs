@@ -132,7 +132,7 @@ partial class Trio
         {
             try
             {
-                string value = await Task.Run(() => Call("vision", id, new { image = image }));
+                string value = await ClassifyImage(image);
                 switch (value)
                 {
                 case "code":

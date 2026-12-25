@@ -107,7 +107,7 @@ partial class Trio
     }
     static void ReadArea(bool send)
     {
-        if (following == null || reading || selection == SelectionState.Press || selection == SelectionState.Drag ||
+        if (refining || following == null || reading || selection == SelectionState.Press || selection == SelectionState.Drag ||
             selection == SelectionState.Cancelled)
             return;
         var target = following;
@@ -270,6 +270,13 @@ partial class Trio
         TextBox log, draft, source, answer, width, height;
         ComboBox language, detail;
         CheckBox vision;
+        int visionModel;
+        ComboBox visionPicker;
+        Task<string> ClassifyImage(string image)
+        {
+            var gpu = visionModel == 1 ? "inkling" : "qwen";
+            return Task.Run(() => Call("vision", id, new { image = image, gpu = gpu }));
+        }
         TextBlock note;
         int w = 640, h = 320;
         List<object> history = new List<object>();
@@ -598,6 +605,7 @@ partial class Trio
             analysis.Children.Add(answer);
             var config = Tab("Konfiguration");
             ExplorePanel(config);
+            MagicPanel(config);
             MotionPanel(config);
             config.Children.Add(Label("Sichtfeld · Breite × Höhe in Pixeln"));
             buttons = Row();
@@ -630,6 +638,12 @@ partial class Trio
             config.Children.Add(detail);
             vision =
                 new CheckBox { Content = "Beim Lesen zusätzlich Vision Decision nutzen", Margin = new Thickness(5) };
+            config.Children.Add(Label("Vision Decision · lokales Bildmodell"));
+            visionPicker = new ComboBox {
+                ItemsSource = new[] { "Qwen3-VL 2B · Radeon · schnell", "Inkling 2 Mini · Radeon" },
+                SelectedIndex = visionModel, Margin = new Thickness(5) };
+            config.Children.Add(visionPicker);
+            config.Children.Add(Label("Gilt für gesendete Bilder und optional fürs Lesen. Ein Wechsel lädt das Modell neu und kann einige Sekunden dauern."));
             config.Children.Add(vision);
             config.Children.Add(Chip("Diagnoseordner öffnen", OpenDiagnostics,
                                      "Lokale Originalbilder und OCR-Ergebnisse · Schalter im Tray"));
@@ -637,11 +651,7 @@ partial class Trio
                                       "Ubuntu-Hub. Strg+Alt+X beendet das Folgen. Vision ordnet den Bildtyp ein. " +
                                       "Strg+Alt+S sendet den Ausschnitt direkt an Vision und OCR und bespricht das " +
                                       "Ergebnis mit dem Chatmodell."));
-            config.Children.Add(Btn("Einstellungen speichern", () =>
-                                                               {
-                                                                   if (Save())
-                                                                       note.Text = "Für " + names[id] + " gespeichert.";
-                                                               }));
+            config.Children.Add(Btn("Einstellungen speichern", SaveSettings));
             try
             {
                 if (File.Exists(Config))
@@ -677,10 +687,13 @@ partial class Trio
                 mode = modePicker.SelectedIndex;
                 center = centerPicker.SelectedIndex;
                 lead = (int)leadPicker.Value;
+                visionModel = visionPicker.SelectedIndex;
+                magic = magicPicker.SelectedIndex;
+                autoMagic = magicAuto.IsChecked == true;
                 Directory.CreateDirectory(Path.GetDirectoryName(Config));
                 File.WriteAllText(
                     Config, Json().Serialize(new[] { w, h, language.SelectedIndex, detail.SelectedIndex,
-                                                     vision.IsChecked == true ? 1 : 0, percent, mode, center, lead }));
+                                                     vision.IsChecked == true ? 1 : 0, percent, mode, center, lead, navigator, magic, autoMagic ? 1 : 0, visionModel }));
                 return true;
             }
             catch
@@ -786,7 +799,7 @@ partial class Trio
                     string value = "";
                     try
                     {
-                        value = await Task.Run(() => Call("vision", id, new { image = image }));
+                        value = await ClassifyImage(image);
                     }
                     catch
                     {

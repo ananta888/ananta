@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+T="$HOME/.local/state/ananta/trio"
+model=${1:-qwen}
+case "$model" in qwen|inkling) ;; *) exit 2 ;; esac
+healthy() {
+    curl -fs --max-time 2 http://127.0.0.1:8096/health | grep -q "\"gpu\": \"$model\""
+}
+if healthy; then exit 0; fi
+if systemctl --user is-active --quiet ananta-trio-vision; then
+    systemctl --user stop ananta-trio-vision
+fi
+systemd-run --user --collect --unit=ananta-trio-vision --property=RuntimeMaxSec=900 --property=UMask=0077 --setenv=WSL_INTEROP=/run/WSL/1_interop --property=EnvironmentFile="$T/vision.env" /usr/bin/python3 "$T/vision_gpu.py" "$model"
+for i in {1..220}; do
+    if healthy; then exit 0; fi
+    if ! systemctl --user is-active --quiet ananta-trio-vision; then exit 1; fi
+    sleep .25
+done
+exit 1
