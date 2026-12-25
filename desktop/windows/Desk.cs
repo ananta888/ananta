@@ -535,6 +535,7 @@ partial class Trio
             chat.Children.Add(PictureRow(false));
             EnableImagePaste(draft);
             chat.Children.Add(draft);
+            chat.Children.Add(VoiceRow(false));
             var buttons = Row();
             buttons.Children.Add(Btn("Senden", () => Ask(false)));
             buttons.Children.Add(Chip("+ Bild", PastePicture, "Bild aus der Zwischenablage einfügen"));
@@ -550,6 +551,7 @@ partial class Trio
                                                    if (!working)
                                                    {
                                                        history.Clear();
+                                                       lastReply = "";
                                                        SetPicture(null, null);
                                                        log.Clear();
                                                        draft.Clear();
@@ -578,6 +580,7 @@ partial class Trio
             analysis.Children.Add(targets);
             source = Box(120, false);
             analysis.Children.Add(source);
+            analysis.Children.Add(VoiceRow(true));
             buttons = Row();
             buttons.Children.Add(Btn("Analysieren", () => Ask(true)));
             buttons.Children.Add(Btn("Im Chat besprechen", () =>
@@ -605,6 +608,7 @@ partial class Trio
             analysis.Children.Add(answer);
             var config = Tab("Konfiguration");
             ExplorePanel(config);
+            VoiceSettings(config);
             MagicPanel(config);
             MotionPanel(config);
             config.Children.Add(Label("Sichtfeld · Breite × Höhe in Pixeln"));
@@ -690,10 +694,11 @@ partial class Trio
                 visionModel = visionPicker.SelectedIndex;
                 magic = magicPicker.SelectedIndex;
                 autoMagic = magicAuto.IsChecked == true;
+                autoSpeak = speakChoice.IsChecked == true;
                 Directory.CreateDirectory(Path.GetDirectoryName(Config));
                 File.WriteAllText(
                     Config, Json().Serialize(new[] { w, h, language.SelectedIndex, detail.SelectedIndex,
-                                                     vision.IsChecked == true ? 1 : 0, percent, mode, center, lead, navigator, magic, autoMagic ? 1 : 0, visionModel }));
+                                                     vision.IsChecked == true ? 1 : 0, percent, mode, center, lead, navigator, magic, autoMagic ? 1 : 0, visionModel, autoSpeak ? 1 : 0 }));
                 return true;
             }
             catch
@@ -731,7 +736,10 @@ partial class Trio
             {
                 string reply = await Task.Run(() => Call("chat", id, body));
                 if (analyze)
+                {
                     answer.Text = reply;
+                    ReadReply(true);
+                }
                 else
                 {
                     Remember(text, text, reply, text);

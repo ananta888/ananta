@@ -95,7 +95,9 @@ class Controller:
                 host="127.0.0.1",
                 port=0,
                 clear_untrusted_proxy_headers=False,
-                max_request_body_size=32768,
+                max_request_body_size=2100000,
+                inbuf_overflow=2200000,
+                outbuf_overflow=20000000,
                 threads=4,
             )
             threading.Thread(target=self.server.run, daemon=True).start()

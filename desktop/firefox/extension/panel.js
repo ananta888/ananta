@@ -113,10 +113,46 @@ async function talk(op, values) {
   const t = await tab();
   return browser.tabs.sendMessage(t.id, { op, values });
 }
+const voices = { luna: "Hedda", ananta: "Katja", infinity: "Stefan" };
+let voiceBusy = false;
+async function voice(r, op) {
+  const s = sessions[r];
+  if (voiceBusy) return;
+  const text = op === "speak" ? s.history.at(-1)?.content : "";
+  if (op === "speak" && !text) return;
+  voiceBusy = true;
+  s.status =
+    op === "speak"
+      ? "Wiedergabe · " + voices[r]
+      : "Whisper · im Sprachfenster übernehmen oder abbrechen";
+  render();
+  try {
+    const result = await call(r, op, { text });
+    s.status = "";
+    if (op === "record" && result.value) {
+      const value = (s.draft ? s.draft + " " : "") + result.value;
+      s.draft = value.slice(0, 4000);
+      s.status =
+        value.length > 4000
+          ? "Diktat auf 4000 Zeichen gekürzt."
+          : "Diktat prüfen und senden.";
+    }
+  } catch (e) {
+    s.status = e.message;
+  } finally {
+    voiceBusy = false;
+    render();
+    if (role === r && op === "record") $("input").focus();
+  }
+}
 function render() {
   const s = sessions[role],
     v = conf[role];
   $("role").textContent = agents[role];
+  $("dictate").disabled = voiceBusy || !!s.busy;
+  $("speak").disabled = voiceBusy || !s.history.length;
+  $("autoSpeak").checked = !!v.autoSpeak;
+  $("voiceName").textContent = voices[role];
   $("dialog").setAttribute("aria-pressed", s.mode === "chat");
   $("analysis").setAttribute("aria-pressed", s.mode === "analysis");
   $("send").textContent = s.mode === "analysis" ? "Analysieren" : "Senden";
@@ -146,7 +182,7 @@ function render() {
   $("preview").hidden = !s.image;
   if (s.image) $("image").src = s.image;
   else $("image").removeAttribute("src");
-  $("send").disabled = s.busy || !!(s.image && !s.screen);
+  $("send").disabled = voiceBusy || s.busy || !!(s.image && !s.screen);
   $("analyse").disabled = s.busy;
   notify(s.status || "");
   permissions();
@@ -207,6 +243,12 @@ async function init() {
         return data.value || "Vorschau · lokal";
       });
   }
+  $("dictate").onclick = () => voice(role, "record");
+  $("speak").onclick = () => voice(role, "speak");
+  $("autoSpeak").onchange = () => {
+    conf[role].autoSpeak = $("autoSpeak").checked;
+    browser.storage.local.set({ [role]: conf[role] });
+  };
   $("master").onclick = () => grant("all", "toggle");
   $("lock").onclick = () => grant("all", "lock");
   $("toggle").onclick = () => grant(role, "toggle");
@@ -332,6 +374,10 @@ async function init() {
         { role: "assistant", content: reply.value.slice(0, 4000) },
       );
       if (s.draft.trim() === message) s.draft = "";
+      if (conf[r].autoSpeak && role === r && !voiceBusy)
+        setTimeout(() => {
+          if (role === r) voice(r, "speak");
+        }, 0);
       s.image = s.screen = null;
     });
   browser.runtime.onMessage.addListener(async (msg, sender) => {

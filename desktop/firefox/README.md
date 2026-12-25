@@ -24,3 +24,11 @@ Für die optionale Handykopplung in der Python-Umgebung zusätzlich Flask 3.1, W
 4. Zum Beenden **Trennen** oder am Laptop **Verbindung beenden und sperren** wählen. Nach spätestens acht Stunden verfällt die Sitzung. Der Laptop muss für die Bedienung wach und entsperrt bleiben. Es gibt keinen Zugriff auf den Sperrbildschirm.
 
 Die mobile Kopplung wurde mit simuliertem Proxy, Testbild und simulierten Eingaben überprüft. Für den Einsatz auf echter Hardware müssen die lokale Tailscale-Konfiguration und die Weiterleitungsheader passen.
+
+## Diktat und Vorlesen ab 0.3
+
+**Diktieren** öffnet unter Windows das gemeinsame Sprachfenster für Firefox und das Desktop-Trio. Auf den Aufnahmehinweis warten und sprechen. **Übernehmen** oder 45 Sekunden Aufnahme starten die lokale Erkennung. Esc verwirft die Aufnahme. Der Text landet als Entwurf im Eingabefeld. Erst Senden oder Analysieren übergibt den Text an den konfigurierten Hub. **Vorlesen** nutzt die letzte Antwort. Automatisches Vorlesen lässt sich pro Schlange einschalten. Ananta spricht mit Katja, Luna mit Hedda und Infinity mit Stefan. Fehlt eine Stimme, verwendet die App die erste installierte deutsche Windows-Stimme.
+
+Die Windows-Brücke benötigt Tk, sounddevice, winrt-Windows.Media.SpeechSynthesis, winrt-Windows.Storage.Streams, winrt-Windows.Foundation und winrt-Windows.Foundation.Collections. Die Umgebung für WPF liegt unter %LOCALAPPDATA%/AnantaTrio/firefox/venv. Das installierte voice.py erwartet die bestehende faster-whisper-Umgebung unter ~/Projekte/Lokale-KI-Windows/.venv und das lokale Modell models/whisper-large-v3-turbo im selben Projekt. Es arbeitet offline mit CPU und INT8. Die App speichert keine Sprachdateien. Die macOS-Sprachanbindung ist noch offen.
+
+Im gekoppelten Mobilbrowser öffnet **Diktieren** die Aufnahme oder Dateiauswahl des Handys. Wähle eine Aufnahme bis 45 Sekunden und höchstens 10 MB in einem vom Browser unterstützten Audioformat. Der Browser schickt das auf 16 kHz umgerechnete Audiosignal an den gekoppelten Laptop. **Vorlesen** überträgt die dort synthetisierte Antwort zur Wiedergabe zurück. Die Aufnahme-App auf dem Handy kann eine eigene Kopie speichern.

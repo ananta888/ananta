@@ -1,18 +1,24 @@
 """Private, foreground phone pairing. No remote API can grant permissions."""
 
+import asyncio
+import base64
+import binascii
 import hmac
 import io
 import secrets
 import threading
 import time
+import wave
 from pathlib import Path
 
 from flask import Flask, Response, abort, request, send_from_directory
 
 if __package__:
     from .core import ROLES, Grants
+    from .voice import recognize, synthesize
 else:
     from core import ROLES, Grants
+    from voice import recognize, synthesize
 
 
 class Pair:
@@ -60,11 +66,13 @@ def capture():
 
 def app_for(session, perform, chat, grab=capture):
     app = Flask(__name__, static_folder=None)
-    app.config["MAX_CONTENT_LENGTH"] = 24576
+    app.config["MAX_CONTENT_LENGTH"] = 2100000
     folder = Path(__file__).parent / "mobile"
 
     @app.before_request
     def guard():
+        if request.path != "/voice" and (request.content_length or 0) > 24576:
+            abort(413)
         if request.remote_addr != "127.0.0.1" or request.headers.get("X-Forwarded-For") != session.phone:
             abort(403)
         if (
@@ -84,7 +92,7 @@ def app_for(session, perform, chat, grab=capture):
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer",
-                "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             }
         )
         return r
@@ -95,6 +103,46 @@ def app_for(session, perform, chat, grab=capture):
         if filename not in {"index.html", "mobile.js", "mobile.css", *(r + ".png" for r in ROLES)}:
             abort(404)
         return send_from_directory(folder, filename)
+
+    @app.post("/voice")
+    def phone_voice():
+        auth = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        with session.lock:
+            if not session.valid(auth):
+                abort(401)
+            if session.busy:
+                abort(429)
+            session.busy = True
+        try:
+            data = request.get_json()
+            if not isinstance(data, dict) or data.get("role") not in ROLES:
+                abort(400)
+            if data.get("op") == "read":
+                text = data.get("text")
+                if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                    abort(400)
+                audio = asyncio.run(synthesize(data["role"], text))
+                if not session.valid(auth):
+                    abort(401)
+                return Response(audio, mimetype="audio/wav")
+            if data.get("op") != "dictate" or not isinstance(data.get("pcm"), str):
+                abort(400)
+            try:
+                pcm = base64.b64decode(data["pcm"], validate=True)
+            except (ValueError, binascii.Error):
+                abort(400)
+            if len(pcm) % 2 or not 8000 <= len(pcm) <= 45 * 32000:
+                abort(400)
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as file:
+                file.setparams((1, 2, 16000, 0, "NONE", ""))
+                file.writeframes(pcm)
+            result = recognize(buf.getvalue(), threading.Event())
+            if not session.valid(auth):
+                abort(401)
+            return {"text": result[:2000]}
+        finally:
+            session.busy = False
 
     @app.post("/api")
     def api():

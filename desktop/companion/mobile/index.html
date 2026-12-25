@@ -40,6 +40,21 @@
     <section>
       <b id="heading">Chat</b>
       <main id="messages" aria-live="polite"></main>
+      <div class="row">
+        <button id="dictate" disabled>Diktieren</button>
+        <button id="speak" disabled>Vorlesen</button>
+      </div>
+      <input
+        hidden
+        id="audioFile"
+        type="file"
+        accept="audio/*"
+        capture="user"
+      />
+      <small id="speechStatus"
+        >Bis 45 s · Aufnahme zur Erkennung an deinen Laptop</small
+      >
+      <audio id="player" controls hidden></audio>
       <form id="chat">
         <input
           id="prompt"

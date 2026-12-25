@@ -24,6 +24,7 @@ function stopView() {
   controls();
 }
 function reset() {
+  stopVoice();
   sessionStorage.removeItem("ananta");
   token = null;
   rights = [];
@@ -37,6 +38,8 @@ function controls() {
   $("pause").disabled = !view;
   $("stop").disabled = !token;
   $("send").disabled = !token || busy;
+  $("dictate").disabled = !token || busy;
+  $("speak").disabled = !token || busy || !sessions[role]?.length;
   $("click").disabled = !(shown && point && rights.includes("mouse"));
   $("type").disabled = $("text").disabled = !(
     shown && rights.includes("keyboard")
@@ -129,6 +132,7 @@ for (const id in names) {
   btn.id = id;
   btn.append(img, names[id]);
   btn.onclick = () => {
+    stopVoice();
     role = id;
     rights = [];
     stopView();
@@ -224,6 +228,91 @@ $("chat").onsubmit = async (e) => {
     render();
   }
 };
+function stopVoice() {
+  const player = $("player");
+  player.pause();
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.removeAttribute("src");
+  player.hidden = true;
+  $("speechStatus").textContent =
+    "Bis 45 s · Aufnahme zur Erkennung an deinen Laptop";
+}
+async function voiceData(op, file) {
+  if (busy || !token) return;
+  busy = true;
+  controls();
+  stopVoice();
+  const r = role;
+  try {
+    let data = { role: r, op };
+    if (op === "dictate") {
+      if (file.size > 10000000) throw Error("Datei zu groß.");
+      $("speechStatus").textContent = "Whisper erkennt den Text …";
+      const context = new OfflineAudioContext(1, 1, 16000);
+      const sound = await context.decodeAudioData(await file.arrayBuffer());
+      if (sound.duration > 45 || sound.duration < 0.25)
+        throw Error("Bitte 0,25 bis 45 Sekunden wählen.");
+      const values = sound.getChannelData(0),
+        bytes = new Uint8Array(values.length * 2),
+        view = new DataView(bytes.buffer);
+      for (let i = 0; i < values.length; i++)
+        view.setInt16(
+          i * 2,
+          Math.max(-1, Math.min(1, values[i])) * 32767,
+          true,
+        );
+      const chunks = [];
+      for (let i = 0; i < bytes.length; i += 12000)
+        chunks.push(String.fromCharCode(...bytes.subarray(i, i + 12000)));
+      data.pcm = btoa(chunks.join(""));
+    } else {
+      data.text = sessions[r].at(-1).content;
+      $("speechStatus").textContent = "Stimme wird vorbereitet …";
+    }
+    if (role !== r || !token) return;
+    const response = await fetch("/voice", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw Error("Sprachdienst prüfen.");
+    if (role !== r || !token) return;
+    if (op === "read") {
+      const player = $("player");
+      player.src = URL.createObjectURL(await response.blob());
+      player.hidden = false;
+      $("speechStatus").textContent = "Antwort von " + names[r];
+      await player.play().catch(() => {});
+    } else {
+      const result = await response.json();
+      if (role !== r || !token) return;
+      if (!result.text) throw Error("Keine Sprache erkannt.");
+      const text = ($("prompt").value + " " + result.text).trim();
+      $("prompt").value = text.slice(0, 2000);
+      $("speechStatus").textContent =
+        text.length > 2000
+          ? "Auf 2000 Zeichen gekürzt."
+          : "Diktat prüfen und senden.";
+    }
+  } catch (e) {
+    $("speechStatus").textContent = e.message;
+  } finally {
+    busy = false;
+    controls();
+  }
+}
+$("dictate").onclick = () => {
+  $("audioFile").value = "";
+  $("audioFile").click();
+};
+$("audioFile").onchange = () => {
+  const file = $("audioFile").files[0];
+  if (file) voiceData("dictate", file);
+};
+$("speak").onclick = () => voiceData("read");
 async function start() {
   render();
   if (pin) {

@@ -27,7 +27,11 @@
       ><button id="hide">Ausblenden</button>
     </div>
     <details id="settings">
-      <summary>Darstellung &amp; Vision</summary>
+      <summary>Darstellung, Sprache &amp; Vision</summary>
+      <label
+        ><span id="voiceName"></span
+        ><input id="autoSpeak" type="checkbox" />Automatisch vorlesen</label
+      >
       <label
         >Größe<input id="size" type="range" min="48" max="192" step="8"
       /></label>
@@ -85,6 +89,14 @@
         ><button id="discard">Verwerfen</button>
       </div>
     </section>
+    <div class="row">
+      <button
+        id="dictate"
+        title="Deutsch · Whisper Large v3 Turbo · maximal 45 s"
+      >
+        Diktieren</button
+      ><button id="speak">Vorlesen</button>
+    </div>
     <div id="status" role="status"></div>
     <textarea
       id="input"

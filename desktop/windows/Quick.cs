@@ -182,6 +182,7 @@ partial class Trio
                 SetPicture(pendingPng, preview.Source as System.Windows.Media.Imaging.BitmapSource);
             EnableImagePaste(quickInput);
             quickChat.Children.Add(quickInput);
+            quickChat.Children.Add(VoiceRow(false));
             var actions = Row();
             actions.Children.Add(Btn("Senden", () => Ask(false)));
             actions.Children.Add(Chip("+ Bild", PastePicture, "Screenshot aus Zwischenablage einfügen · Strg+V"));
@@ -206,6 +207,7 @@ partial class Trio
             quickAnswer.TextChanged += (s, e) => quickAnswer.Visibility =
                 quickAnswer.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             quickAnalysis.Children.Add(quickSource);
+            quickAnalysis.Children.Add(VoiceRow(true));
             quickAnalysis.Children.Add(quickAnswer);
             actions = Row();
             actions.Children.Add(Btn("Analysieren", () => Ask(true)));

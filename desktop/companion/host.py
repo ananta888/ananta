@@ -57,6 +57,7 @@ class Session:
     def __init__(self):
         self.grants = Grants()
         self.lock = threading.RLock()
+        self.speech = None
         self.active = None
 
     def send(self, data):
@@ -97,12 +98,34 @@ class Session:
                 if proc.poll() is None:
                     proc.kill()
 
+    def voice(self, msg):
+        if sys.platform != "win32":
+            return {"error": "Lokale Stimme ist nur unter Windows eingerichtet."}
+        with self.lock:
+            if self.speech:
+                return {"error": "Sprachfenster bereits offen."}
+            proc = subprocess.Popen(
+                [sys.executable, "-I", str(Path(__file__).with_name("voice.py"))],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            self.speech = proc
+        try:
+            raw = proc.communicate(json.dumps(msg).encode(), timeout=300)[0]
+            return json.loads(raw)
+        finally:
+            with self.lock:
+                if proc.poll() is None:
+                    proc.kill()
+                self.speech = None
+
     def process(self, msg):
         key = msg.pop("id", None)
         try:
             if msg.get("op") == "analyse" and not self.grants.permits(msg.get("role"), "screen"):
                 raise PermissionError()
-            answer = handle(msg, hub, self.desktop)
+            answer = self.voice(msg) if msg.get("op") in ("record", "speak") else handle(msg, hub, self.desktop)
         except PermissionError:
             answer = {"error": "Gesperrt oder abgebrochen."}
         except Exception:
@@ -139,6 +162,8 @@ def run():
             else:
                 threading.Thread(target=session.process, args=(msg,), daemon=True).start()
     finally:
+        if session.speech:
+            session.speech.kill()
         if session.active:
             session.active[0].kill()
 
