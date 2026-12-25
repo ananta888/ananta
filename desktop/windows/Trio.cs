@@ -1,0 +1,429 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Runtime.InteropServices;
+using System.Reflection;
+using System.Collections.Generic;
+using System.Threading;
+using System.Web.Script.Serialization;
+using F = System.Windows.Forms;
+using D = System.Drawing;
+
+partial class Trio
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Box
+    {
+        public int l, t, r, b;
+    }
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr h, out Box r);
+    [DllImport("user32.dll")]
+    static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDPIAware();
+    static F.NotifyIcon tray;
+    static List<Pet> pets = new List<Pet>();
+    static bool hidden, locked, quiet;
+    static int busy;
+    static double scale = 1, last;
+    static string status = "Verbindung wird geprüft";
+    static Random rng = new Random();
+    static string[] names = { "Infinity", "Ananta", "Luna" };
+    static string[] roles = { "Entdeckerin", "Koordinatorin", "Prüferin" };
+    static bool smoke;
+    static bool Full(F.Screen screen)
+    {
+        Box r;
+        var h = GetForegroundWindow();
+        var b = screen.Bounds;
+        return h != IntPtr.Zero && h != GetShellWindow() && !IsZoomed(h) && GetWindowRect(h, out r) && r.l <= b.Left &&
+               r.r >= b.Right && r.t <= b.Top && r.b >= b.Bottom;
+    }
+    static string Read(string path)
+    {
+        var q = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:5000/" + path);
+        q.Proxy = null;
+        q.AllowAutoRedirect = false;
+        q.Timeout = 1700;
+        q.ReadWriteTimeout = 1700;
+        using (var res = (HttpWebResponse)q.GetResponse()) using (var reader =
+                                                                      new StreamReader(res.GetResponseStream()))
+        {
+            if (res.StatusCode != HttpStatusCode.OK)
+                throw new IOException();
+            var buf = new char[32768];
+            int n = reader.ReadBlock(buf, 0, buf.Length);
+            if (n >= buf.Length)
+                throw new IOException();
+            return new string(buf, 0, n);
+        }
+    }
+    static int Classify(string json, out double time, out string label)
+    {
+        var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+        time = Convert.ToDouble(data["updated_at"]);
+        label = Convert.ToString(data["task_class"]);
+        if (!Convert.ToBoolean(data["active"]))
+            return -1;
+        string intent = Convert.ToString(data["intent"]).ToLowerInvariant();
+        foreach (string key in new[] { "test", "check", "review", "verify", "audit", "validat" })
+            if (intent.Contains(key))
+                return 2;
+        foreach (string key in new[] { "search", "research", "explore", "discover", "find", "lookup" })
+            if (intent.Contains(key))
+                return 0;
+        return 1;
+    }
+    static void Poll(object unused)
+    {
+        if (Interlocked.Exchange(ref busy, 1) != 0)
+            return;
+        try
+        {
+            int role = -1;
+            double stamp = 0;
+            string label = "", s;
+            try
+            {
+                role = Classify(Read("api/task-engine/status"), out stamp, out label);
+                s = role < 0 ? "Hub verbunden · Ruhe" : "Letzte Aufgabe · " + names[role] + " · " + label;
+            }
+            catch
+            {
+                try
+                {
+                    var health = new JavaScriptSerializer().DeserializeObject(Read("health?basic=1"));
+                    s = health == null ? "Status unbekannt" : "Hub erreichbar · Aufgabenstatus fehlt";
+                }
+                catch
+                {
+                    s = "Offline · warte auf Ananta";
+                }
+            }
+            Application.Current.Dispatcher.BeginInvoke(new Action(delegate {
+                if (status.StartsWith("Hub") || status.StartsWith("Letzte"))
+                    if (s.StartsWith("Offline"))
+                        Notify(2, "Verbindung zum Hub unterbrochen", "failed");
+                status = s;
+                tray.Text = s.Substring(0, Math.Min(62, s.Length));
+                if (role >= 0 && stamp > last && last > 0)
+                    Notify(role, s, role == 2 ? "review" : role == 0 ? "waving" : "running");
+                if (stamp > 0)
+                    last = stamp;
+            }));
+        }
+        finally
+        {
+            Interlocked.Exchange(ref busy, 0);
+        }
+    }
+    static void Notify(int i, string text, string motion)
+    {
+        pets[i].React(motion);
+        if (!quiet && !hidden && pets[i].win.IsVisible)
+            tray.ShowBalloonTip(3000, names[i], text, F.ToolTipIcon.Info);
+    }
+    partial class Pet
+    {
+        public Window win;
+        Image picture = new Image();
+        Dictionary<string, List<BitmapSource>> clips = new Dictionary<string, List<BitmapSource>>();
+        public int id;
+        int frame;
+        double x, y, tx, ty;
+        bool drag, pinned;
+        string action = "idle", clip = "";
+        DateTime until, change, avoid, draw;
+        int size
+        {
+            get {
+                return (int)Math.Ceiling(114 * scale);
+            }
+        }
+        public Pet(int i)
+        {
+            id = i;
+            var assembly = Assembly.GetExecutingAssembly();
+            foreach (string key in assembly.GetManifestResourceNames())
+            {
+                var parts = key.Split('.');
+                if (parts[0] != names[i])
+                    continue;
+                if (!clips.ContainsKey(parts[1]))
+                    clips[parts[1]] = new List<BitmapSource>();
+                using (var stream = assembly.GetManifestResourceStream(key))
+                {
+                    var bmp =
+                        BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                    bmp.Freeze();
+                    clips[parts[1]].Add(bmp);
+                }
+            }
+            picture.Source = clips["idle"][0];
+            RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+            win = new Window { Width = 114,
+                               Height = 114,
+                               WindowStyle = WindowStyle.None,
+                               AllowsTransparency = true,
+                               Background = Brushes.Transparent,
+                               ShowActivated = false,
+                               ShowInTaskbar = false,
+                               Topmost = true,
+                               ResizeMode = ResizeMode.NoResize,
+                               Content = picture,
+                               Title = names[i] + " · " + roles[i] };
+            win.MouseLeftButtonDown += (o, e) =>
+            {
+                var start = F.Cursor.Position;
+                drag = true;
+                try
+                {
+                    win.DragMove();
+                }
+                finally
+                {
+                    drag = false;
+                    x = tx = win.Left * scale;
+                    y = ty = win.Top * scale;
+                    avoid = DateTime.Now.AddSeconds(3);
+                    change = DateTime.Now.AddSeconds(45);
+                }
+                var end = F.Cursor.Position;
+                if (Math.Abs(start.X - end.X) + Math.Abs(start.Y - end.Y) < 5)
+                    Open(0);
+            };
+            win.MouseRightButtonUp += (o, e) =>
+            { Menu(); };
+            win.MouseEnter += (o, e) =>
+            {
+                picture.ToolTip =
+                    names[id] + " · " + roles[id] + "\n" + status + "\nKlick · Chat    Rechtsklick · Aktionen";
+            };
+            win.Closing += (o, e) =>
+            {
+                if (!closing)
+                    e.Cancel = true;
+            };
+            Home();
+        }
+        public void Home()
+        {
+            var b = F.Screen.PrimaryScreen.WorkingArea;
+            x = tx = Math.Max(b.Left, b.Right - 16 - (3 - id) * (size + 8));
+            y = ty = b.Bottom - size - 12;
+            Place();
+            change = DateTime.Now.AddSeconds(24 + id * 13);
+        }
+        void Place()
+        {
+            win.Left = x / scale;
+            win.Top = y / scale;
+        }
+        public void React(string state)
+        {
+            action = state;
+            until = DateTime.Now.AddSeconds(4);
+        }
+        void Pick(D.Rectangle b, D.Point m)
+        {
+            double best = -1;
+            for (int i = 0; i < 32; i++)
+            {
+                int u = rng.Next(b.Left + 4, Math.Max(b.Left + 5, b.Right - size - 4)),
+                    v = rng.Next(b.Top + 4, Math.Max(b.Top + 5, b.Bottom - size - 4));
+                if (i % 4 == 0)
+                    v = b.Top + 6;
+                if (i % 4 == 1)
+                    v = b.Bottom - size - 6;
+                if (i % 4 == 2)
+                    u = b.Left + 6;
+                if (i % 4 == 3)
+                    u = b.Right - size - 6;
+                double score =
+                    Math.Min(500, Math.Abs(u + size / 2 - m.X) + Math.Abs(v + size / 2 - m.Y)) + rng.Next(120);
+                foreach (var p in pets)
+                    if (p != this && Math.Abs(u - p.tx) < size + 10 && Math.Abs(v - p.ty) < size + 10)
+                        score -= 1000;
+                if (score > best)
+                {
+                    best = score;
+                    tx = u;
+                    ty = v;
+                }
+            }
+            change = DateTime.Now.AddSeconds(rng.Next(id == 0 ? 25 : 55, id == 0 ? 55 : 100));
+        }
+        public void Tick(DateTime now, D.Point m)
+        {
+            if (drag || reading || menuOpen)
+                return;
+            var screen = F.Screen.FromPoint(new D.Point((int)x + size / 2, (int)y + size / 2));
+            var b = screen.WorkingArea;
+            if (!smoke && (hidden || (following != this && Full(screen))))
+            {
+                if (win.IsVisible)
+                    win.Hide();
+                return;
+            }
+            if (!win.IsVisible)
+                win.Show();
+            if (!b.Contains((int)tx + size / 2, (int)ty + size / 2))
+                Home();
+            if (following == this)
+            {
+                Track(m);
+            }
+            else if (!locked && !pinned)
+            {
+                bool near = Math.Abs(m.X - x - size / 2) < size * .74 && Math.Abs(m.Y - y - size / 2) < size * .74;
+                if (near && avoid == default(DateTime))
+                    avoid = now.AddMilliseconds(700);
+                if (!near)
+                    avoid = default(DateTime);
+                if ((near && now >= avoid) || now > change)
+                {
+                    Pick(b, m);
+                    avoid = now.AddSeconds(2);
+                }
+            }
+            else
+            {
+                tx = x;
+                ty = y;
+            }
+            double dx = tx - x, dy = ty - y, dist = Math.Sqrt(dx * dx + dy * dy);
+            if (dist > 0)
+            {
+                double f = Math.Min(1, (following == this ? Math.Max(25, dist * .4) : 11) / dist);
+                x += dx * f;
+                y += dy * f;
+                Place();
+            }
+            string state = dist > 1 ? (dx < 0 ? "running-left" : "running-right") : now < until ? action : "idle";
+            if (!clips.ContainsKey(state))
+                state = state == "review" ? "running" : "idle";
+            if (clip != state)
+            {
+                clip = state;
+                frame = 0;
+                draw = now;
+            }
+            if (now >= draw)
+            {
+                var frames = clips[state];
+                picture.Source = frames[frame++ % frames.Count];
+                draw = now.AddMilliseconds(state == "idle" ? (frame % frames.Count == 0 ? 2600 : 155) : 125);
+            }
+        }
+    }
+    static bool closing;
+    static void Add(F.ContextMenu menu, string label, Action fn)
+    {
+        menu.MenuItems.Add(label, (o, e) => fn());
+    }
+    [STAThread]
+    static int Main(string[] args)
+    {
+        SetProcessDPIAware();
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        using (var g = D.Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96.0;
+        if (args.Length > 0 && args[0] == "--test-hub")
+            return HubTest();
+        bool testing = args.Length > 0 && args[0] == "--test";
+        bool first;
+        using (var mutex = new Mutex(true, "Local\\AnantaTrioCompanion1" + testing, out first))
+        {
+            if (!first)
+                return 0;
+            for (int i = 0; i < 3; i++)
+                pets.Add(new Pet(i));
+            if (testing)
+            {
+                SelfTest();
+                double t;
+                string l;
+                return Classify("{\"active\":true,\"updated_at\":5,\"task_class\":\"hybrid\",\"intent\":\"review\"}",
+                                out t, out l) == 2 &&
+                               t == 5
+                           ? 0
+                           : 1;
+            }
+            smoke = args.Length > 0 && args[0] == "--smoke";
+            var menu = new F.ContextMenu();
+            foreach (var p in pets)
+            {
+                var item = p;
+                Add(menu, names[p.id] + " · Chat", () => item.Open(0));
+            }
+            Add(menu, "Status anzeigen", () => tray.ShowBalloonTip(4000, "Ananta", status, F.ToolTipIcon.Info));
+            Add(menu, "Alle ein- oder ausblenden", () => ToggleHidden());
+            Add(menu, "Bewegung pausieren / fortsetzen", () => locked = !locked);
+            Add(menu, "Zurück zum Hauptmonitor",
+                () =>
+                {
+                    foreach (var p in pets)
+                        p.Home();
+                    hidden = false;
+                });
+            Add(menu, "Meldungen an / aus", () => quiet = !quiet);
+            Add(menu, "Beenden",
+                () =>
+                {
+                    closing = true;
+                    app.Shutdown();
+                });
+            using (tray = new F.NotifyIcon { Icon = D.SystemIcons.Information, Text = "Ananta · Desktop-Trio",
+                                             Visible = true,
+                                             ContextMenu = menu }) using (var poll = new Timer(Poll, null, 500, 10000))
+            {
+                tray.DoubleClick += (o, e) => ToggleHidden();
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+                timer.Tick += (o, e) =>
+                {
+                    var now = DateTime.Now;
+                    var m = F.Cursor.Position;
+                    foreach (var p in pets)
+                        p.Tick(now, m);
+                };
+                if (smoke)
+                {
+                    int ticks = 0;
+                    timer.Tick += (o, e) =>
+                    {
+                        if (++ticks == 4)
+                        {
+                            foreach (var p in pets)
+                                if (!p.win.IsVisible)
+                                    Environment.Exit(3);
+                            pets[2].React("review");
+                        }
+                        if (ticks == 45)
+                        {
+                            closing = true;
+                            app.Shutdown();
+                        }
+                    };
+                }
+                timer.Start();
+                using (var keep = KeepUbuntu())
+                {
+                    app.Run();
+                    if (keep != null)
+                        keep.StandardInput.Close();
+                }
+                tray.Visible = false;
+            }
+        }
+        return 0;
+    }
+}

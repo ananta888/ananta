@@ -32,8 +32,28 @@ export interface QuickGoalExpectation {
     SafetyNoticeComponent,
   ],
   template: `
-    <h3 class="no-margin">Ziel planen</h3>
-    <p class="muted font-sm mt-sm">Starte mit einem Ergebnis, das der Hub in pruefbare Aufgaben uebersetzen kann.</p>
+    <div class="row gap-sm mt-sm flex-end">
+      <div class="flex-1">
+        <app-form-field label="Zielbeschreibung" hint="Ein Satz reicht, wenn Ergebnis und Grenze klar sind.">
+          <input
+            [ngModel]="text"
+            (ngModelChange)="textChange.emit($event)"
+            placeholder="Zum Beispiel: Entwürfe auch ohne Netz speichern"
+            class="w-full"
+            aria-label="Zielbeschreibung eingeben"
+          />
+        </app-form-field>
+      </div>
+      <button type="button" (click)="submitRequested.emit()" [disabled]="busy || !text.trim()" aria-label="Goal planen und Tasks generieren">
+        @if (busy) {
+          Plane...
+        } @else {
+          Ziel planen
+        }
+      </button>
+      <button class="secondary" [routerLink]="['/auto-planner']" aria-label="Zum gefuehrten Assistenten navigieren">Assistent</button>
+    </div>
+    <details class="goal-suggestions"><summary>Vorlagen und Planungshilfe</summary>
     @if (showHint) {
       <app-explanation-notice class="block mt-sm inline-help" title="Gutes Ziel" message='Beschreibe Ergebnis, Grenze und gewuenschte Pruefung, zum Beispiel: "Analysiere nur das Frontend und schlage drei naechste Schritte vor."'>
         <button class="secondary btn-small" type="button" (click)="dismissHint.emit()">Ausblenden</button>
@@ -64,36 +84,16 @@ export interface QuickGoalExpectation {
       </section>
     }
 
-    <div class="row gap-sm mt-sm flex-end">
-      <div class="flex-1">
-        <app-form-field label="Zielbeschreibung" hint="Ein Satz reicht, wenn Ergebnis und Grenze klar sind.">
-          <input
-            [ngModel]="text"
-            (ngModelChange)="textChange.emit($event)"
-            placeholder="z.B. Analysiere nur das Frontend und schlage drei naechste Schritte vor"
-            class="w-full"
-            aria-label="Zielbeschreibung eingeben"
-          />
-        </app-form-field>
-      </div>
-      <button type="button" (click)="submitRequested.emit()" [disabled]="busy || !text.trim()" aria-label="Goal planen und Tasks generieren">
-        @if (busy) {
-          Plane...
-        } @else {
-          Goal planen
-        }
-      </button>
-      <button class="secondary" [routerLink]="['/auto-planner']" aria-label="Zum gefuehrten Assistenten navigieren">Assistent</button>
-    </div>
     @if (!busy && !result && !error && nextSteps.length) {
       <app-next-steps
         class="block mt-sm"
-        title="Offizieller UI-Weg"
+        title="Die nächsten Schritte"
         description="Erst planen, dann Aufgaben verfolgen, danach Ergebnisse pruefen."
         [steps]="nextSteps"
         (selectStep)="selectNextStep.emit($event)"
       ></app-next-steps>
     }
+    </details>
     @if (result) {
       <app-safety-notice class="block mt-sm" title="Plan steht bereit" [message]="result.tasks_created + ' Aufgaben wurden angelegt und koennen jetzt verfolgt werden.'" tone="success"></app-safety-notice>
       <div class="card-success mt-sm">

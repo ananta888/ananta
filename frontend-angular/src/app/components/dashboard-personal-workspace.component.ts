@@ -12,15 +12,15 @@ import { DemoPreviewExample } from './dashboard-demo-preview.component';
   template: `
     <app-section-card
       class="block mb-md"
-      eyebrow="Mein Arbeitsbereich"
-      title="Willkommen zurueck"
-      subtitle="Hier findest du deine letzten Ziele, naechsten Aufgaben und passende Startvorlagen."
+      eyebrow="ÜBERBLICK"
+      title="Deine Projekte"
+      subtitle=""
     >
       <button section-actions class="secondary btn-small" type="button" (click)="newGoal.emit()">Neues Ziel</button>
       <div class="grid cols-3 mt-md">
-        <app-metric-card label="Laufende Goals" [value]="activeGoalCount" hint="Noch nicht abgeschlossene Ziele."></app-metric-card>
-        <app-metric-card label="Naechste Aufgaben" [value]="nextTaskCount" hint="Offen, blockiert oder in Arbeit."></app-metric-card>
-        <app-metric-card label="Erster Fortschritt" [value]="starterDone + '/' + starterTotal" [hint]="starterLabel" tone="success"></app-metric-card>
+        <app-metric-card label="Aktive Ziele" [value]="activeGoalCount" hint="Noch nicht abgeschlossene Ziele."></app-metric-card>
+        <app-metric-card label="Nächste Aufgaben" [value]="nextTaskCount" hint="Offen, blockiert oder in Arbeit."></app-metric-card>
+        <app-metric-card label="Einrichtung" [value]="starterDone + '/' + starterTotal" [hint]="starterLabel" tone="success"></app-metric-card>
       </div>
       <div class="grid cols-2 mt-md">
         <div>
@@ -37,12 +37,12 @@ import { DemoPreviewExample } from './dashboard-demo-preview.component';
           } @else {
             <div class="empty-state compact mt-sm">
               <strong>Noch kein eigenes Ziel sichtbar.</strong>
-              <p class="muted no-margin mt-sm">Starte oben mit einem Ziel oder oeffne eine Vorlage.</p>
+              <p class="muted no-margin mt-sm">Starte oben mit einem Ziel oder öffne eine Vorlage.</p>
             </div>
           }
         </div>
         <div>
-          <h4 class="no-margin">Vorlagen fuer den Start</h4>
+          <h4 class="no-margin">Vorlagen für den Start</h4>
           <div class="grid gap-sm mt-sm">
             @for (preset of presets; track preset.id) {
               <button class="card card-light text-left personal-list-item" type="button" (click)="applyPreset.emit(preset)">

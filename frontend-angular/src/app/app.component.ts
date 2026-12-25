@@ -47,12 +47,14 @@ import { PairRemoteSnakeOverlayComponent } from './components/pair-remote-snake-
               aria-controls="primary-navigation"
               aria-label="Menue oeffnen">☰</button>
           }
-          <img src="/assets/assets/ananta.svg" alt="Ananta" class="app-logo" />
+          <a class="brand-home" routerLink="/" aria-label="Ananta Startseite">
+            <img src="assets/ananta.png" alt="" class="app-logo" />Ananta
+          </a>
           <a
             routerLink="/pair-dev"
             class="public-pair-link"
             data-testid="public-pair-nav-link">
-            Public Pair Dev
+            Pair Dev
           </a>
           @if (headerUser()) { <app-breadcrumb /> }
         </div>
@@ -112,7 +114,7 @@ import { PairRemoteSnakeOverlayComponent } from './components/pair-remote-snake-
               {{ shell.mode() === 'simple' ? 'Experte' : 'Einfach' }}
             </button>
             <button (click)="snakeOverlay.toggle()" class="secondary app-hbtn snake-toggle"
-              [class.snake-on]="snakeOverlay.visible$ | async" title="AI-Snake">🐍</button>
+              [class.snake-on]="snakeOverlay.visible$ | async" title="AI-Snake" aria-label="Schlange ein- oder ausblenden"><img width="23" height="23" src="assets/ananta.png" alt=""></button>
             <span class="app-header-user">{{ headerUser()?.sub }} ({{ headerUser()?.role }})</span>
             <button (click)="onLogout()" class="secondary app-hbtn" aria-label="Logout">Abmelden</button>
           </div>
@@ -332,6 +334,27 @@ import { PairRemoteSnakeOverlayComponent } from './components/pair-remote-snake-
       }
     }
     @media (min-width: 901px) { .android-edge-toggle { display: none; } }
+    .brand-home { display:inline-flex; align-items:center; gap:9px; font-size:23px; font-weight:750;
+      letter-spacing:-.9px; color:var(--fg); text-decoration:none }
+    .app-logo {width:41px;height:41px}
+    .app-hrow-top {min-height:60px;padding:4px clamp(14px,3vw,54px);flex-wrap:wrap;column-gap:18px}
+    .app-hleft {flex:1 1 auto;gap:18px;flex-wrap:wrap}
+    .app-hright {flex:0 1 auto;flex-wrap:wrap}
+    .app-hbtn {padding:6px 9px!important;font-size:12px!important;min-height:34px}
+    .snake-toggle img {display:block}
+    .app-nav:not(.nav-open) {order:3;flex:1 0 100%;border-top:1px solid var(--border);padding:5px 0 2px;flex-wrap:wrap}
+    .nav-menu-group summary,.public-pair-link {background:none;border-color:transparent;font-size:13px}
+    .nav-menu-group summary:hover,.public-pair-link:hover {background:var(--surface-soft)}
+    .nav-menu-group[open] summary {background:var(--surface-soft);color:var(--accent)}
+    .nav-menu-panel {border-radius:14px;max-height:60dvh;overflow:auto}
+    .nav-menu-group:last-child .nav-menu-panel {left:auto;right:0}
+    @media(max-width:900px){
+      .app-hrow-top {padding-block:8px}
+      .app-hright {justify-content:flex-start;max-width:100%}
+      .app-header-user {display:none}
+      .app-hleft {gap:6px}
+      .app-logo {width:32px;height:32px}
+    }
   `]
 })
 export class AppComponent implements OnInit, OnDestroy {

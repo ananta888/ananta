@@ -309,3 +309,10 @@ def test_escalation_config_defaults_and_key_scope():
 def test_escalation_config_rejects_bad_values(env):
     with pytest.raises(VisionDecisionConfigurationError):
         VisionEscalationConfig.from_env(_config(), env)
+
+
+def test_screen_region_is_advisory_only():
+    result = _decide(task_id="screen-region-v1", field_name="surface", value="code")
+    assert result.verdict == VisionPolicyVerdict.CONFIRM
+    forbidden = _decide(task_id="screen-region-v1", field_name="surface", value="execute")
+    assert forbidden.verdict == VisionPolicyVerdict.DENY

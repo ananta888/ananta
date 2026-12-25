@@ -1,0 +1,26 @@
+# Ananta für Windows 11
+
+Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält alle Animationen. Das Tray-Symbol öffnet das Menü für alle Figuren. Es gibt keinen Autostart.
+
+## Aktionen
+
+- Klicke auf Infinity, Ananta oder Luna für den eigenen Chat. Ziehen verschiebt die Figur. Ein Rechtsklick öffnet Chat, Analyse, Konfiguration, Maus folgen und Fixieren.
+- Klicke im Fenster auf **Maus folgen**. Nur eine Figur folgt gleichzeitig. Der grüne Rahmen markiert den Bereich am Mauszeiger. Halte Umschalt gedrückt, wenn du den Rahmen festhalten und den Knopf **Lesen** anklicken möchtest.
+- **Strg+Alt+L** liest den aktuellen Bereich einmalig. **Strg+Alt+X** oder **Stopp** beendet die Auswahl. Sind die Tastenkürzel bereits belegt, verwende die Schaltflächen.
+- Unter **Konfiguration** speicherst du Breite (100–1600), Höhe (40–1000), OCR-Sprache, Antwortlänge und Vision je Figur. Die Werte liegen unter %LOCALAPPDATA%\AnantaTrio. Die Auswahl bleibt auf dem Monitor unter dem Mauszeiger.
+- In **Analyse** kannst du den erkannten Text prüfen, bearbeiten und analysieren oder in einen Chatentwurf übernehmen. Strg+Enter sendet. Der Chat verwendet bis zu vier vorherige Frage-Antwort-Paare pro Figur. „Leeren“ löscht die jeweilige Ansicht im Arbeitsspeicher.
+
+## Datenfluss und Grenzen
+
+Nur „Lesen“ nimmt Bildschirmdaten auf. Die App blendet ihre Fenster aus und übergibt den Ausschnitt im Speicher an die WSL-Brücke. Tesseract im lokalen Hub liest den Text. Optional klassifiziert [Vision Decision](../../docs/vision-decision-llamacpp.md) den Ausschnitt als Text, Code, Tabelle, Dialog, Fehlermeldung oder Sonstiges. Das erfordert einen freigegebenen Dienst und bei gesetzter Schema-Liste den Task screen-region-v1. Das Ergebnis ist ein Hinweis ohne Ausführungsrechte. Bei deaktiviertem Dienst bleibt OCR nutzbar.
+
+„Analysieren“ und „Senden“ übermitteln Text an das konfigurierte Hub-Modell. Je nach Hub kann es sich um einen externen Anbieter handeln. Der Hub kann Prompts und Antworten protokollieren. Prüfe den Inhalt vor dem Senden. Die Figuren verwenden ihre jeweilige Rollenbeschreibung und lösen keine Worker-Aufträge aus.
+
+## Bauen und verbinden
+
+1. Im Ordner desktop/windows unter Windows PowerShell ./build.ps1 ausführen. Erforderlich sind .NET Framework 4.8 und der Framework-Compiler. Der Build prüft Ressourcen, Fenster, Geometrie und Statuszuordnung. Die EXE läuft auch offline als animiertes Trio.
+2. In WSL **Ubuntu** einen lokalen Ananta-Hub dieses Repository-Stands auf 127.0.0.1:5000 mit Benutzeranmeldung betreiben. Python benötigt requests und Pillow, Tesseract benötigt die Sprachpakete deu und eng. ANANTA_TRIO_CHAT_MODEL setzt optional das Chatmodell im Hub. Sonst gilt die Hub-Voreinstellung.
+3. Im WSL-Checkout: mkdir -p ~/.local/state/ananta/trio und danach install -m 700 desktop/windows/bridge.py ~/.local/state/ananta/trio/bridge.py ausführen. Die Brücke nutzt das vorhandene private lokale Trio-Profil (hub/secrets/admin-password und kurzlebige session unter diesem Verzeichnis). Alternativ kann eine Datei user-token mit gültigem Benutzer-Token und Modus 600 im Profil liegen. Dieses Token hat Vorrang. Keine Zugangsdaten ins Repository legen.
+4. AnantaTrio.exe starten. Der spezielle lokale Profilstarter Ananta-Start.cmd setzt das vorhandene Ubuntu-Skript ~/.local/state/ananta/trio/online voraus. Die optionale Statusanimation liest alle zehn Sekunden /api/task-engine/status und verwendet andernfalls einen Healthcheck. Die Figurenzuordnung anhand des Aufgabentyps ist eine Heuristik.
+
+AnantaTrio.exe --test-hub sendet ein synthetisches OCR-Bild und eine kurze Testfrage an das konfigurierte Modell. Exitcode 0 bedeutet Erfolg. --smoke zeigt die Figuren für etwa zwei Sekunden, wenn noch keine Instanz läuft.

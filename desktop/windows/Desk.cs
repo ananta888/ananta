@@ -1,0 +1,635 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using F = System.Windows.Forms;
+using D = System.Drawing;
+
+partial class Trio
+{
+    static Pet following;
+    static Window outline, bar;
+    static bool reading;
+    static D.Rectangle area;
+    static JavaScriptSerializer Json()
+    {
+        return new JavaScriptSerializer { MaxJsonLength = 9000000 };
+    }
+    static void ToggleHidden()
+    {
+        Stop();
+        hidden = !hidden;
+    }
+    static Button Btn(string label, Action action)
+    {
+        var b = new Button { Content = label,
+                             Margin = new Thickness(3),
+                             Padding = new Thickness(10, 6, 10, 6),
+                             Background = Brushes.Teal,
+                             Foreground = Brushes.White,
+                             BorderThickness = new Thickness(0),
+                             Cursor = System.Windows.Input.Cursors.Hand };
+        b.Click += (s, e) => action();
+        return b;
+    }
+    static StackPanel Row()
+    {
+        return new StackPanel { Orientation = Orientation.Horizontal };
+    }
+    static TextBlock Label(string text)
+    {
+        return new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(5),
+                               Foreground = Brushes.DarkSlateGray };
+    }
+    [DllImport("user32.dll")]
+    static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")]
+    static extern bool UnregisterHotKey(IntPtr h, int id);
+    [DllImport("user32.dll")]
+    static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")]
+    static extern int SetWindowLong(IntPtr h, int i, int value);
+    static IntPtr Handle(Window w)
+    {
+        return new WindowInteropHelper(w).Handle;
+    }
+    static IntPtr Keys(IntPtr h, int msg, IntPtr key, IntPtr param, ref bool handled)
+    {
+        if (msg == 0x312)
+        {
+            handled = true;
+            if (key.ToInt32() == 81)
+                ReadArea();
+            else
+                Stop();
+        }
+        return IntPtr.Zero;
+    }
+    static void Stop()
+    {
+        if (following == null)
+            return;
+        following = null;
+        UnregisterHotKey(Handle(bar), 81);
+        UnregisterHotKey(Handle(bar), 82);
+        outline.Close();
+        bar.Close();
+    }
+    static void ReadArea()
+    {
+        if (following == null || reading)
+            return;
+        var target = following;
+        var rect = area;
+        Stop();
+        reading = true;
+        foreach (var p in pets)
+            p.win.Hide();
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+        t.Tick += (s, e) =>
+        {
+            t.Stop();
+            try
+            {
+                using (var bmp = new D.Bitmap(rect.Width, rect.Height)) using (
+                    var g = D.Graphics.FromImage(bmp)) using (var buffer = new MemoryStream())
+                {
+                    g.CopyFromScreen(rect.Location, D.Point.Empty, rect.Size);
+                    bmp.Save(buffer, D.Imaging.ImageFormat.Png);
+                    target.Scan("data:image/png;base64," + Convert.ToBase64String(buffer.ToArray()));
+                }
+            }
+            catch
+            {
+                MessageBox.Show("Ausschnitt konnte nicht gelesen werden.");
+            }
+            finally
+            {
+                reading = false;
+            }
+        };
+        t.Start();
+    }
+    static string Call(string op, int id, object body)
+    {
+        var psi = new ProcessStartInfo("wsl.exe",
+                                       "-d Ubuntu --cd ~ --exec python3 .local/state/ananta/trio/bridge.py") {
+            RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true
+        };
+        using (var proc = Process.Start(psi))
+        {
+            var payload = Encoding.UTF8.GetBytes(
+                Json().Serialize(new { op = op, role = names[id].ToLowerInvariant(), body = body }));
+            proc.StandardInput.BaseStream.Write(payload, 0, payload.Length);
+            proc.StandardInput.Close();
+            var output = proc.StandardOutput.ReadToEndAsync();
+            if (!proc.WaitForExit(115000))
+            {
+                proc.Kill();
+                throw new IOException();
+            }
+            var result = Json().Deserialize<Dictionary<string, object>>(output.Result);
+            if (result == null || !result.ContainsKey("value"))
+                throw new IOException();
+            return Convert.ToString(result["value"]) +
+                   (result.ContainsKey("truncated") && (bool)result["truncated"] ? "\n[gekürzt]" : "");
+        }
+    }
+    static D.Rectangle Crop(D.Rectangle bounds, D.Point point, int w, int h)
+    {
+        w = Math.Min(w, bounds.Width);
+        h = Math.Min(h, bounds.Height);
+        return new D.Rectangle(Math.Max(bounds.Left, Math.Min(point.X - w / 2, bounds.Right - w)),
+                               Math.Max(bounds.Top, Math.Min(point.Y - h / 2, bounds.Bottom - h)), w, h);
+    }
+    static Process KeepUbuntu()
+    {
+        try
+        {
+            return Process.Start(new ProcessStartInfo("wsl.exe", "-d Ubuntu --exec cat") {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true
+            });
+        }
+        catch
+        {
+            return null;
+        }
+    }
+    static int HubTest()
+    {
+        try
+        {
+            using (var bmp = new D.Bitmap(380, 90)) using (var g = D.Graphics.FromImage(bmp)) using (
+                var font = new D.Font("Arial", 28)) using (var data = new MemoryStream())
+            {
+                g.Clear(D.Color.White);
+                g.DrawString("ANANTA 123", font, D.Brushes.Black, 12, 12);
+                bmp.Save(data, D.Imaging.ImageFormat.Png);
+                if (!Call("ocr", 0,
+                          new { image = "data:image/png;base64," + Convert.ToBase64String(data.ToArray()),
+                                language = "eng" })
+                         .Contains("ANANTA"))
+                    return 3;
+            }
+        }
+        catch
+        {
+            return 4;
+        }
+        try
+        {
+            return Call("chat", 2, new { message = "Antworte nur mit bereit.", style = "brief" }).Length > 0 ? 0 : 5;
+        }
+        catch
+        {
+            return 6;
+        }
+    }
+    static void SelfTest()
+    {
+        var rect = Crop(new D.Rectangle(-1920, 0, 1920, 1080), new D.Point(-1, 5), 640, 320);
+        if (rect.Right != 0 || rect.Top != 0 || rect.Width != 640)
+            throw new Exception();
+        foreach (var p in pets)
+        {
+            p.Build();
+            p.desk.Close();
+        }
+    }
+    partial class Pet
+    {
+        bool menuOpen, working;
+        public Window desk;
+        TabControl tabs;
+        TextBox log, draft, source, answer, width, height;
+        ComboBox language, detail;
+        CheckBox vision;
+        TextBlock note;
+        int w = 640, h = 320;
+        List<object> history = new List<object>();
+        string Config
+        {
+            get {
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                    "AnantaTrio", names[id] + ".json");
+            }
+        }
+        void Menu()
+        {
+            var menu = new ContextMenu();
+            Action<string, Action> add = (title, fn) =>
+            {
+                var it = new MenuItem { Header = title };
+                it.Click += (s, e) => fn();
+                menu.Items.Add(it);
+            };
+            add("Chat", () => Open(0));
+            add("Analyse", () => Open(1));
+            add("Konfiguration", () => Open(2));
+            add(following == this ? "Folgen beenden" : "Maus folgen", Follow);
+            add(pinned ? "Freigeben" : "Fixieren", () =>
+                                                   {
+                                                       pinned = !pinned;
+                                                       React("waving");
+                                                   });
+            menuOpen = true;
+            menu.Closed += (s, e) =>
+            {
+                menuOpen = false;
+                avoid = DateTime.Now.AddSeconds(2);
+            };
+            menu.IsOpen = true;
+        }
+        public void Open(int tab)
+        {
+            Stop();
+            if (desk == null)
+                Build();
+            tabs.SelectedIndex = tab;
+            desk.Show();
+            desk.WindowState = WindowState.Normal;
+            desk.Activate();
+            if (tab == 0)
+                draft.Focus();
+        }
+        void Track(D.Point point)
+        {
+            var b = F.Screen.FromPoint(point).Bounds;
+            if (bar.IsMouseOver || (F.Control.ModifierKeys & F.Keys.Shift) != 0)
+                return;
+            area = Crop(b, point, w, h);
+            outline.Width = area.Width / scale + 4;
+            outline.Height = area.Height / scale + 4;
+            outline.Left = area.Left / scale - 2;
+            outline.Top = area.Top / scale - 2;
+            tx = area.Right + size + 5 < b.Right ? area.Right + 5 : Math.Max(b.Left, area.Left - size - 5);
+            ty = Math.Max(b.Top, Math.Min(area.Bottom - size, b.Bottom - size));
+        }
+        void Follow()
+        {
+            if (following == this)
+            {
+                Stop();
+                return;
+            }
+            if (desk == null)
+                Build();
+            if (working || reading)
+            {
+                Open(0);
+                note.Text = "Bitte die laufende Antwort abwarten.";
+                return;
+            }
+            if (!Save())
+            {
+                Open(2);
+                return;
+            }
+            Stop();
+            hidden = false;
+            foreach (var p in pets)
+                if (p.desk != null)
+                    p.desk.Hide();
+            following = this;
+            outline = new Window { Topmost = true,
+                                   ShowInTaskbar = false,
+                                   AllowsTransparency = true,
+                                   Background = Brushes.Transparent,
+                                   WindowStyle = WindowStyle.None,
+                                   ShowActivated = false,
+                                   ResizeMode = ResizeMode.NoResize,
+                                   Content = new Border { BorderBrush = Brushes.MediumSpringGreen,
+                                                          BorderThickness = new Thickness(2) } };
+            var row = Row();
+            row.Children.Add(Label(names[id] + "  ·  " + w + " × " + h + "  ·  Umschalt hält fest"));
+            var capture = Btn("Lesen  ·  Strg+Alt+L", ReadArea);
+            row.Children.Add(capture);
+            row.Children.Add(Btn("Stopp", Stop));
+            var b = F.Screen.FromPoint(F.Cursor.Position).WorkingArea;
+            bar = new Window { Title = names[id] + " · Maus folgen",
+                               Topmost = true,
+                               WindowStyle = WindowStyle.ToolWindow,
+                               ResizeMode = ResizeMode.NoResize,
+                               SizeToContent = SizeToContent.WidthAndHeight,
+                               Left = b.Left / scale + 16,
+                               Top = b.Top / scale + 12,
+                               Content = row,
+                               ShowActivated = false };
+            area = Crop(b, F.Cursor.Position, w, h);
+            outline.Width = area.Width / scale + 4;
+            outline.Height = area.Height / scale + 4;
+            outline.Left = area.Left / scale - 2;
+            outline.Top = area.Top / scale - 2;
+            Track(F.Cursor.Position);
+            outline.Show();
+            var handle = Handle(outline);
+            SetWindowLong(handle, -20, GetWindowLong(handle, -20) | 0x20 | 0x8000000);
+            bar.Show();
+            handle = Handle(bar);
+            bar.Closing += (s, e) =>
+            {
+                if (following != null && !closing)
+                {
+                    e.Cancel = true;
+                    bar.Dispatcher.BeginInvoke(new Action(Stop));
+                }
+            };
+            HwndSource.FromHwnd(handle).AddHook(Keys);
+            if (!RegisterHotKey(handle, 81, 0x4003, 0x4C))
+                capture.Content = "Lesen";
+            RegisterHotKey(handle, 82, 0x4003, 0x58);
+        }
+        TextBox Box(double heightValue, bool readOnly)
+        {
+            return new TextBox { Height = heightValue,
+                                 IsReadOnly = readOnly,
+                                 AcceptsReturn = true,
+                                 TextWrapping = TextWrapping.Wrap,
+                                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                                 Padding = new Thickness(9),
+                                 Margin = new Thickness(4),
+                                 BorderBrush = Brushes.LightGray,
+                                 MaxLength = 4000 };
+        }
+        StackPanel Tab(string title)
+        {
+            var p = new StackPanel { Margin = new Thickness(9) };
+            tabs.Items.Add(new TabItem { Header = title, Padding = new Thickness(14, 9, 14, 9),
+                                         Content = new ScrollViewer { Content = p, VerticalScrollBarVisibility =
+                                                                                       ScrollBarVisibility.Auto } });
+            return p;
+        }
+        public void Build()
+        {
+            var root = new DockPanel { Margin = new Thickness(15) };
+            desk = new Window { Title = names[id] + " · Ananta",
+                                Width = 520,
+                                Height = 670,
+                                MinWidth = 425,
+                                MinHeight = 420,
+                                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                                Background = Brushes.MintCream,
+                                FontFamily = new FontFamily("Segoe UI"),
+                                FontSize = 14,
+                                Content = root,
+                                Topmost = true };
+            desk.Closing += (s, e) =>
+            {
+                if (!closing)
+                {
+                    e.Cancel = true;
+                    desk.Hide();
+                }
+            };
+            var header = new DockPanel();
+            header.Children.Add(new Image { Source = clips["idle"][0], Width = 65, Height = 65 });
+            var follow = Btn("Maus folgen", Follow);
+            follow.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(follow, Dock.Right);
+            header.Children.Add(follow);
+            var title = Label(names[id] + "\n" + roles[id]);
+            title.FontSize = 17;
+            title.FontWeight = FontWeights.SemiBold;
+            header.Children.Add(title);
+            DockPanel.SetDock(header, Dock.Top);
+            root.Children.Add(header);
+            note = Label("Bereit · Der Hub kann gesendete Texte und Antworten protokollieren.");
+            DockPanel.SetDock(note, Dock.Bottom);
+            root.Children.Add(note);
+            tabs = new TabControl();
+            root.Children.Add(tabs);
+            var chat = Tab("Chat");
+            log = Box(300, true);
+            draft = Box(88, false);
+            chat.Children.Add(log);
+            chat.Children.Add(draft);
+            var buttons = Row();
+            buttons.Children.Add(Btn("Senden", () => Ask(false)));
+            buttons.Children.Add(Btn("Chat analysieren", () =>
+                                                         {
+                                                             if (working)
+                                                                 return;
+                                                             source.Text = Tail(log.Text);
+                                                             Open(1);
+                                                         }));
+            buttons.Children.Add(Btn("Leeren", () =>
+                                               {
+                                                   if (!working)
+                                                   {
+                                                       history.Clear();
+                                                       log.Clear();
+                                                       draft.Clear();
+                                                   }
+                                               }));
+            chat.Children.Add(buttons);
+            draft.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Enter &&
+                    System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+                {
+                    e.Handled = true;
+                    Ask(false);
+                }
+            };
+            var analysis = Tab("Analyse");
+            analysis.Children.Add(Label("Text prüfen oder mit „Maus folgen“ einen Ausschnitt lesen."));
+            source = Box(150, false);
+            analysis.Children.Add(source);
+            buttons = Row();
+            buttons.Children.Add(Btn("Analysieren", () => Ask(true)));
+            buttons.Children.Add(Btn("Im Chat besprechen", () =>
+                                                           {
+                                                               if (working)
+                                                                   return;
+                                                               draft.Text = Tail("Bitte erkläre mir diesen Inhalt:\n" +
+                                                                                 source.Text + "\n" + answer.Text);
+                                                               Open(0);
+                                                               draft.CaretIndex = draft.Text.Length;
+                                                           }));
+            buttons.Children.Add(Btn("Leeren", () =>
+                                               {
+                                                   if (!working)
+                                                   {
+                                                       source.Clear();
+                                                       answer.Clear();
+                                                   }
+                                               }));
+            analysis.Children.Add(buttons);
+            answer = Box(202, true);
+            analysis.Children.Add(answer);
+            var config = Tab("Konfiguration");
+            config.Children.Add(Label("Lesebereich um die Maus · Breite × Höhe in Pixeln"));
+            buttons = Row();
+            width = Box(42, false);
+            height = Box(42, false);
+            width.Width = 105;
+            height.Width = 105;
+            width.Text = "640";
+            height.Text = "320";
+            buttons.Children.Add(width);
+            buttons.Children.Add(Label(" × "));
+            buttons.Children.Add(height);
+            config.Children.Add(buttons);
+            config.Children.Add(Label("OCR-Sprache"));
+            language = new ComboBox { ItemsSource = new[] { "Deutsch + Englisch", "Deutsch", "Englisch" },
+                                      SelectedIndex = 0, Margin = new Thickness(5) };
+            config.Children.Add(language);
+            config.Children.Add(Label("Antwortlänge"));
+            detail = new ComboBox { ItemsSource = new[] { "Standard", "Kurz", "Ausführlich" }, SelectedIndex = 0,
+                                    Margin = new Thickness(5) };
+            config.Children.Add(detail);
+            vision = new CheckBox { Content = "Ausschnitt zusätzlich an Vision Decision (llama.cpp)",
+                                    Margin = new Thickness(5) };
+            config.Children.Add(vision);
+            config.Children.Add(Label("Strg+Alt+L liest einmalig den markierten Bereich per Tesseract im lokalen " +
+                                      "Ubuntu-Hub. Strg+Alt+X beendet das Folgen. Vision ordnet den Bildtyp ein. " +
+                                      "Erst Senden oder Analysieren übergibt Text an das konfigurierte Modell."));
+            config.Children.Add(Btn("Einstellungen speichern", () =>
+                                                               {
+                                                                   if (Save())
+                                                                       note.Text = "Für " + names[id] + " gespeichert.";
+                                                               }));
+            try
+            {
+                if (File.Exists(Config))
+                {
+                    var saved = Json().Deserialize<int[]>(File.ReadAllText(Config));
+                    width.Text = saved[0].ToString();
+                    height.Text = saved[1].ToString();
+                    language.SelectedIndex = saved[2];
+                    detail.SelectedIndex = saved[3];
+                    vision.IsChecked = saved[4] == 1;
+                }
+            }
+            catch
+            {
+                note.Text = "Einstellungen prüfen.";
+            }
+        }
+        bool Save()
+        {
+            if (!int.TryParse(width.Text, out w) || !int.TryParse(height.Text, out h) || w < 100 || w > 1600 ||
+                h < 40 || h > 1000 || language.SelectedIndex < 0 || detail.SelectedIndex < 0)
+            {
+                note.Text = "Breite 100–1600, Höhe 40–1000 Pixel. Bitte Auswahl prüfen.";
+                return false;
+            }
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Config));
+                File.WriteAllText(Config, Json().Serialize(new[] { w, h, language.SelectedIndex, detail.SelectedIndex,
+                                                                   vision.IsChecked == true ? 1 : 0 }));
+                return true;
+            }
+            catch
+            {
+                note.Text = "Speichern fehlgeschlagen.";
+                return false;
+            }
+        }
+        string Tail(string value)
+        {
+            return value.Length <= 4000 ? value : value.Substring(value.Length - 4000);
+        }
+        async void Ask(bool analyze)
+        {
+            if (working)
+                return;
+            string text = (analyze ? source : draft).Text.Trim();
+            if (text.Length == 0)
+            {
+                note.Text = "Bitte Text eingeben.";
+                return;
+            }
+            var body = new { message = text, mode = analyze ? "analysis" : "chat",
+                             history = analyze ? new object[0] : history.ToArray(),
+                             style = new[] { "normal", "brief", "deep" }[detail.SelectedIndex] };
+            working = true;
+            note.Text = names[id] + " denkt nach …";
+            React("review");
+            try
+            {
+                string reply = await Task.Run(() => Call("chat", id, body));
+                if (analyze)
+                    answer.Text = reply;
+                else
+                {
+                    history.Add(new { role = "user", content = text });
+                    history.Add(new { role = "assistant", content = Tail(reply) });
+                    if (history.Count > 8)
+                        history.RemoveRange(0, 2);
+                    log.AppendText("Du\n" + text + "\n\n" + names[id] + "\n" + reply + "\n\n");
+                    log.ScrollToEnd();
+                    if (draft.Text.Trim() == text)
+                        draft.Clear();
+                }
+                note.Text = "Antwort erhalten.";
+                React("waving");
+            }
+            catch
+            {
+                note.Text = "Keine Antwort. Ubuntu-Hub und Modell prüfen.";
+                React("failed");
+            }
+            finally
+            {
+                working = false;
+            }
+        }
+        public async void Scan(string image)
+        {
+            Open(1);
+            working = true;
+            source.Clear();
+            answer.Clear();
+            source.IsReadOnly = true;
+            bool classify = vision.IsChecked == true;
+            note.Text = "Lese den Ausschnitt …";
+            string lang = new[] { "deu+eng", "deu", "eng" }[language.SelectedIndex];
+            try
+            {
+                try
+                {
+                    source.Text = await Task.Run(() => Call("ocr", id, new { image = image, language = lang }));
+                    note.Text = source.Text.Length > 0 ? "Text vor dem Senden prüfen." : "Kein Text erkannt.";
+                }
+                catch
+                {
+                    note.Text = "OCR nicht verfügbar. Ubuntu-Hub und Tesseract prüfen.";
+                }
+                if (classify)
+                {
+                    var labels =
+                        new Dictionary<string, string> { { "code", "Quellcode" },      { "dialog", "Dialog" },
+                                                         { "table", "Tabelle" },       { "text", "Text" },
+                                                         { "error", "Fehlermeldung" }, { "other", "Sonstiges" } };
+                    answer.Text = "Vision prüft den Bildtyp …";
+                    string value = "";
+                    try
+                    {
+                        value = await Task.Run(() => Call("vision", id, new { image = image }));
+                    }
+                    catch
+                    {
+                    }
+                    answer.Text = labels.ContainsKey(value) ? "Vision vermutet: " + labels[value]
+                                                            : "Vision nicht verfügbar oder keine sichere Zuordnung.";
+                }
+            }
+            finally
+            {
+                working = false;
+                source.IsReadOnly = false;
+            }
+        }
+    }
+}

@@ -35,6 +35,7 @@ for import compatibility.
 
 from __future__ import annotations
 
+from agent.routes import chat_trio_routes as _chat_trio_routes  # noqa: F401
 from agent.routes.chat_blueprint import (
     chat_bp,
 )

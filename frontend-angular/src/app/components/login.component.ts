@@ -19,13 +19,25 @@ import { IdentityBridge } from '../services/identity/identity-bridge';
 import { PUBLIC_KEYCLOAK_BASE_URL } from '../services/public-ananta-endpoints';
 import { NetworkProfileService } from '../services/network-profile.service';
 
+import { AnantaFilmComponent } from './ananta-film.component';
+
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [AnantaFilmComponent, FormsModule, RouterLink],
 template: `
     <div class="login-container">
+      <section class="login-story" aria-label="Über Ananta">
+        <div class="leaf-orbit"><img src="assets/ananta-trio/Infinity.png" alt="Infinity, die grüne Entdeckerin"></div>
+        <div class="story-copy">
+          <span class="overline">ANANTA &nbsp; / &nbsp; KI-TEAM</span>
+          <h1>Ein Ziel.<br> <em>Drei Perspektiven.</em></h1>
+          <p>Infinity recherchiert. Ananta plant. Luna prüft.<br>Du entscheidest über die Freigabe.</p>
+          <app-ananta-film />
+        </div>
+      </section>
       <div class="card login-card">
+        <img src="assets/ananta.png" width="64" height="64" alt="">
         <h2>Ananta Login</h2>
         @if (requestedSphere === 'hub') {
           <p class="muted mfa-hint">Für diese Aktion ist eine Hub-Anmeldung erforderlich.</p>
@@ -226,7 +238,7 @@ template: `
             </div>
           }
         } @else {
-          <div class="oidc-divider"><span>Optionaler Pair-/WebRTC-Zugang</span></div>
+          <details class="pair-access"><summary>Optionaler Pair-/WebRTC-Zugang</summary>
           <button
             type="button"
             class="secondary btn-full"
@@ -237,7 +249,7 @@ template: `
           <p class="muted mfa-hint">
             Erst nach dieser bewussten Auswahl werden keycloak.ananta.de und webrtc.ananta.de verwendet.
             Der Hub-Zugang bleibt davon getrennt.
-          </p>
+          </p></details>
         }
       </div>
     </div>

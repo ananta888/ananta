@@ -52,15 +52,17 @@ import { DashboardPersonalWorkspaceComponent } from './dashboard-personal-worksp
 import { DashboardQuickGoalPanelComponent, QuickGoalExpectation, QuickGoalResult } from './dashboard-quick-goal-panel.component';
 import { DashboardRefreshRuntimeService } from '../services/dashboard-refresh-runtime.service';
 import { DashboardWorkspaceViewModelService } from './dashboard-workspace-view-model.service';
-import { EmptyStateComponent, ErrorStateComponent, LoadingStateComponent } from '../shared/ui/state';
+import { ErrorStateComponent, LoadingStateComponent } from '../shared/ui/state';
 import { DecisionExplanationComponent, ExplanationNoticeComponent, KeyValueGridComponent, SystemStatusSummaryComponent, SystemStatusTeamMember } from '../shared/ui/display';
-import { ActionCardComponent, PageIntroComponent, SectionCardComponent } from '../shared/ui/layout';
+import { ActionCardComponent, SectionCardComponent } from '../shared/ui/layout';
 import { ModeCardOption, ModeCardPickerComponent, PresetOption } from '../shared/ui/forms';
+
+import { AnantaFilmComponent } from './ananta-film.component';
 
 @Component({
   standalone: true,
   selector: 'app-dashboard',
-  imports: [CommonModule, FormsModule, RouterLink, OnboardingChecklistComponent, DashboardAgentStatusPanelComponent, DashboardAutopilotPanelComponent, DashboardTimelinePanelComponent, DashboardBenchmarkPanelComponent, DashboardDemoPreviewComponent, DashboardGoalGovernanceSummaryCardComponent, DashboardGuidedGoalWizardComponent, DashboardPersonalWorkspaceComponent, DashboardQuickGoalPanelComponent, EmptyStateComponent, ErrorStateComponent, LoadingStateComponent, KeyValueGridComponent, DecisionExplanationComponent, ExplanationNoticeComponent, SystemStatusSummaryComponent, SectionCardComponent, PageIntroComponent, ActionCardComponent, ModeCardPickerComponent],  templateUrl: './dashboard.component.html'
+  imports: [AnantaFilmComponent, CommonModule, FormsModule, RouterLink, OnboardingChecklistComponent, DashboardAgentStatusPanelComponent, DashboardAutopilotPanelComponent, DashboardTimelinePanelComponent, DashboardBenchmarkPanelComponent, DashboardDemoPreviewComponent, DashboardGoalGovernanceSummaryCardComponent, DashboardGuidedGoalWizardComponent, DashboardPersonalWorkspaceComponent, DashboardQuickGoalPanelComponent, ErrorStateComponent, LoadingStateComponent, KeyValueGridComponent, DecisionExplanationComponent, ExplanationNoticeComponent, SystemStatusSummaryComponent, SectionCardComponent, ActionCardComponent, ModeCardPickerComponent],  templateUrl: './dashboard.component.html'
 })
 export class DashboardComponent implements OnInit, OnDestroy {
   private readonly projectContext = inject(ProjectContextService);

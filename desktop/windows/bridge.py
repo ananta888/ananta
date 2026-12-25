@@ -1,0 +1,81 @@
+"""Single request over WSL stdin. Credentials stay in the local Ubuntu profile."""
+
+import json
+import pathlib
+import subprocess
+import sys
+
+import requests
+
+
+def call():
+    req = json.loads(sys.stdin.buffer.read(9000000).decode("utf-8-sig"))
+    role = req["role"]
+    if role not in ("infinity", "ananta", "luna"):
+        raise ValueError()
+    body = req["body"]
+    path = "/api/chat/trio/" + role
+    if req["op"] == "ocr":
+        path += "/ocr"
+    elif req["op"] == "vision":
+        path = "/v1/vision/decision"
+        body = {"task": "screen-region-v1", "images": [body["image"]]}
+    elif req["op"] != "chat":
+        raise ValueError()
+    hub = "http://127.0.0.1:5000"
+    profile = pathlib.Path.home() / ".local/state/ananta/trio"
+    with requests.Session() as session:
+        session.trust_env = False
+        personal = profile / "user-token"
+        cache = profile / "session"
+        import time
+
+        if personal.exists():
+            token = personal.read_text().strip()
+        elif cache.exists() and time.time() - cache.stat().st_mtime < 240:
+            token = cache.read_text()
+        else:
+            credentials = (profile / "hub/secrets/admin-password").read_text().strip()
+            login = session.post(
+                hub + "/login",
+                json={"username": "admin", "password": credentials},
+                timeout=8,
+                allow_redirects=False,
+            )
+            login.raise_for_status()
+            data = login.json()["data"]
+            token = data.get("access_token") or data["token"]
+            cache.write_text(token)
+            cache.chmod(0o600)
+        starter = profile / "vision-start"
+        if req["op"] == "vision" and starter.is_file():
+            subprocess.run([str(starter)], check=True, stdout=subprocess.DEVNULL, timeout=30)
+        res = session.post(
+            hub + path,
+            json=body,
+            headers={"Authorization": "Bearer " + token},
+            timeout=70,
+            allow_redirects=False,
+        )
+        if res.status_code != 200:
+            return {"error": str(res.status_code)}
+        result = res.json()
+        data = result.get("data", result)
+        if req["op"] == "vision":
+            field = data.get("fields", {}).get("surface", {})
+            if field.get("hub_action") in ("confirm", "act"):
+                return {"value": field.get("value")}
+            return {"value": ""}
+        if req["op"] == "ocr":
+            return {"value": data["text"], "truncated": data["truncated"]}
+        return {"value": data["reply"]}
+
+
+if __name__ == "__main__":
+    import os
+
+    os.umask(0o077)
+    try:
+        print(json.dumps(call(), ensure_ascii=True))
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, requests.RequestException):
+        print('{"error":"offline"}')

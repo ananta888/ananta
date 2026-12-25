@@ -38,7 +38,7 @@ export class SnakeOverlayService {
   private loadPref(): boolean {
     try {
       const stored = localStorage.getItem(LS_KEY);
-      return stored === null ? true : stored === 'true';
-    } catch { return true; }
+      return stored === 'true';
+    } catch { return false; }
   }
 }

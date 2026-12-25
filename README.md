@@ -1,5 +1,9 @@
 # Ananta
 
+<img src="frontend-angular/src/assets/ananta.png" alt="Ananta" width="160">
+
+[Windows 11 · Desktop-Trio](desktop/windows/README.md) · [Kurzfilm](frontend-angular/src/assets/ananta-intro.mp4)
+
 [Ananta-Trio · Entdecken, koordinieren und prüfen](docs/ananta-trio.md)
 
 [![Quality And Docs](https://github.com/ananta888/ananta/actions/workflows/quality-and-docs.yml/badge.svg)](https://github.com/ananta888/ananta/actions/workflows/quality-and-docs.yml)

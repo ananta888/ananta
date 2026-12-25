@@ -31,3 +31,10 @@ Die Zuordnung gilt für zugelassene Worker-Aufträge mit passender Workflow-Vers
 Die Modellnamen sind Konfigurationsvorgaben. Der Worker braucht Zugriff auf diese Modelle und eine Anmeldung bei ChatGPT für Codex beziehungsweise einen lokal bereitgestellten DeepSeek-Schlüssel. Die Anbieter erhalten den jeweiligen Prompt. Dabei können Kosten entstehen. Keine Zugangsdaten ins Repository oder in einen Auftrag schreiben.
 
 Bei einer gesperrten externen Verwendung oder einem Widerspruch zwischen Auftrag und Rolle verweigert der Worker die Zuordnung. Fehlt der Anbieter, meldet der Worker einen Fehler. Die Tests in `tests/team/test_trio_model_routing.py` verwenden lokale Testdoubles und prüfen keine Live-Verfügbarkeit.
+
+## Windows 11
+
+Das [Desktop-Trio](../desktop/windows/README.md) verbindet jedes WPF-Fenster mit dem jeweiligen Rollenprofil.
+Die POST-Routen /api/chat/trio/{infinity,ananta,luna} und deren Unterpfad /ocr erfordern eine Benutzeranmeldung.
+Der Hub kann für den Chat über ANANTA_TRIO_CHAT_MODEL ein eigenes Modell wählen.
+Der optionale Vision-Decision-Task screen-region-v1 klassifiziert einen Ausschnitt. Die Modellantwort erteilt keine Berechtigung.

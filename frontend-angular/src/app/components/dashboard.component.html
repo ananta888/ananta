@@ -1,38 +1,9 @@
-    <app-page-intro
-      title="Ananta starten"
-      subtitle="Starte ein neues Projekt, entwickle ein bestehendes weiter oder pruefe Aufgaben und Ergebnisse."
-    >
-      <div intro-actions class="row gap-sm">
-        <button class="primary" (click)="focusQuickGoal()">Ziel eingeben</button>
-        <button class="secondary" (click)="loadDemoPreview()">Demo ansehen</button>
-      </div>
-    </app-page-intro>
-
-    @if (showFirstStartWizard) {
-      <section class="card first-start mb-md" aria-label="Erststart">
-        <div class="row space-between">
-          <div>
-            <h3 class="no-margin">Erster Lauf in drei Schritten</h3>
-            <p class="muted mt-sm no-margin">Starte mit einem neuen Projekt, lasse den Hub Aufgaben planen und pruefe danach Blueprint, Tasks oder Ergebnisse.</p>
-          </div>
-          <button class="secondary btn-small" (click)="completeFirstStartWizard()">Ausblenden</button>
-        </div>
-        <div class="first-start-steps mt-sm" aria-label="Erststart-Schritte">
-          <span><strong>1</strong> Neues Projekt waehlen</span>
-          <span><strong>2</strong> Hub plant Aufgaben</span>
-          <span><strong>3</strong> Pruefen und fortfahren</span>
-        </div>
-        <app-explanation-notice class="block mt-sm inline-help" title="Kontrollierter Start" message="Der Hub bleibt die Steuerungsebene. Ausfuehrung, Review-Bedarf und Sicherheitsgrenzen werden sichtbar, bevor daraus Arbeit entsteht."></app-explanation-notice>
-        <app-mode-card-picker
-          class="block mt-sm"
-          [options]="firstStartOptions"
-          [columns]="3"
-          ariaLabel="Erststart-Auswahl"
-          (selectOption)="chooseFirstStart($event.id)"
-        ></app-mode-card-picker>
-      </section>
-    }
-
+    <div class="desk-heading">
+      <h1 aria-label="Ananta starten">Arbeitsbereich</h1>
+      @if (hub) {
+        <a [routerLink]="['/artifacts']">Ergebnisse ansehen →</a>
+      }
+    </div>
     @if (viewState.loading) {
       <app-loading-state label="Dashboard wird geladen" [count]="1" [lineCount]="1" lineClass="skeleton block"></app-loading-state>
     }
@@ -44,45 +15,7 @@
         (retry)="refresh()"
       ></app-error-state>
     }
-    @if (!viewState.loading && viewState.empty) {
-      <app-empty-state
-        title="Noch keine Arbeit sichtbar"
-        description="Starte mit einem Ziel oder oeffne die Demo-Beispiele, um typische Ablaeufe kennenzulernen."
-        primaryLabel="Ziel eingeben"
-        secondaryLabel="Demo ansehen"
-        (primary)="focusQuickGoal()"
-        (secondary)="loadDemoPreview()"
-      ></app-empty-state>
-    }
-
     @if (hub) {
-      <app-dashboard-personal-workspace
-        [activeGoalCount]="activeGoalCount()"
-        [nextTaskCount]="nextTaskCount()"
-        [starterDone]="starterProgress().done"
-        [starterTotal]="starterProgress().total"
-        [starterLabel]="starterProgress().label"
-        [recentGoals]="recentGoals()"
-        [presets]="goalPresets().slice(0, 3)"
-        (newGoal)="focusQuickGoal()"
-        (openGoal)="goToGoal($event)"
-        (applyPreset)="applyGoalPreset($event)"
-      ></app-dashboard-personal-workspace>
-
-      @if (isHintVisible('dashboard-start')) {
-        <app-explanation-notice class="block mb-md inline-help" title="Kurzer Tipp" message="Beginne mit einem Ziel. Details wie Team, Worker oder Policies kannst du spaeter verfeinern.">
-          <button class="secondary btn-small" type="button" (click)="dismissHint('dashboard-start')">Ausblenden</button>
-        </app-explanation-notice>
-      }
-
-      <div class="start-actions mb-md">
-        <app-action-card title="Planen" description="Aus einem Ziel konkrete Aufgaben machen." href="#quick-goal"></app-action-card>
-        <app-action-card title="Diagnostizieren" description="Fehler, Logs oder Startprobleme pruefen." (action)="applyShortcutPreset('diagnose')"></app-action-card>
-        <app-action-card title="Reviewen" description="Aenderungen, Risiken und Tests bewerten." (action)="applyShortcutPreset('review')"></app-action-card>
-        <app-action-card title="Ergebnisse ansehen" description="Resultate und Dateien pruefen." [routerLink]="['/artifacts']"></app-action-card>
-      </div>
-      <app-decision-explanation class="block mb-md" kind="routing" title="Warum Zuweisung sichtbar bleibt"></app-decision-explanation>
-
       @if (demoPreview || demoLoading || demoError) {
         <app-dashboard-demo-preview
           [examples]="demoPreview?.examples || []"
@@ -95,7 +28,41 @@
         ></app-dashboard-demo-preview>
       }
 
-      <section class="card card-primary mb-md" id="quick-goal">
+      <section id="quick-goal" class="goal-composer">
+        <div class="goal-core">
+          <span class="overline">NEUES ZIEL</span>
+          <h2>Was möchtest du erreichen?</h2>
+        <app-dashboard-quick-goal-panel
+          [text]="quickGoalText"
+          [busy]="quickGoalBusy"
+          [result]="quickGoalResult"
+          [error]="quickGoalError"
+          [presets]="goalPresetOptions()"
+          [nextSteps]="quickGoalNextSteps()"
+          [showHint]="isHintVisible('quick-goal')"
+          [expectation]="currentQuickGoalExpectation()"
+          (textChange)="updateQuickGoalText($event)"
+          (dismissHint)="dismissHint('quick-goal')"
+          (selectPreset)="applyGoalPresetById($event)"
+          (submitRequested)="submitQuickGoal()"
+          (openGoal)="goToGoal($event)"
+          (openBoard)="goToBoard()"
+          (selectNextStep)="handleQuickGoalNextStep($event)"
+        ></app-dashboard-quick-goal-panel>
+
+          <div class="goal-tools">
+            <button type="button" (click)="applyShortcutPreset('diagnose')">Fehler suchen</button>
+            <button type="button" (click)="applyShortcutPreset('review')">Änderungen prüfen</button>
+            <button type="button" (click)="loadDemoPreview()">Demo ansehen</button>
+          </div>
+        </div>
+        <aside class="goal-art">
+          <div class="leaf-orbit"><img src="assets/ananta-trio/Infinity.png" alt="Infinity"></div>
+          <app-ananta-film />
+        </aside>
+      </section>
+      <details class="fold mb-md">
+        <summary>Profil und Anweisungen</summary>
         @if (isHintVisible('instruction-layers-start')) {
           <app-explanation-notice class="block mb-md inline-help" title="Profile vs Overlay" message="Profile wirken dauerhaft fuer deinen Arbeitsstil. Overlays sind bewusst task-, goal- oder session-spezifisch und bleiben explizit sichtbar.">
             <button class="secondary btn-small" type="button" (click)="dismissHint('instruction-layers-start')">Ausblenden</button>
@@ -125,34 +92,68 @@
             </label>
           </div>
         </div>
-        <app-dashboard-quick-goal-panel
-          [text]="quickGoalText"
-          [busy]="quickGoalBusy"
-          [result]="quickGoalResult"
-          [error]="quickGoalError"
-          [presets]="goalPresetOptions()"
-          [nextSteps]="quickGoalNextSteps()"
-          [showHint]="isHintVisible('quick-goal')"
-          [expectation]="currentQuickGoalExpectation()"
-          (textChange)="updateQuickGoalText($event)"
-          (dismissHint)="dismissHint('quick-goal')"
-          (selectPreset)="applyGoalPresetById($event)"
-          (submitRequested)="submitQuickGoal()"
-          (openGoal)="goToGoal($event)"
-          (openBoard)="goToBoard()"
-          (selectNextStep)="handleQuickGoalNextStep($event)"
-        ></app-dashboard-quick-goal-panel>
+      </details>
+      <app-dashboard-personal-workspace
+        [activeGoalCount]="activeGoalCount()"
+        [nextTaskCount]="nextTaskCount()"
+        [starterDone]="starterProgress().done"
+        [starterTotal]="starterProgress().total"
+        [starterLabel]="starterProgress().label"
+        [recentGoals]="recentGoals()"
+        [presets]="goalPresets().slice(0, 3)"
+        (newGoal)="focusQuickGoal()"
+        (openGoal)="goToGoal($event)"
+        (applyPreset)="applyGoalPreset($event)"
+      ></app-dashboard-personal-workspace>
 
-        <div style="margin: 20px 0; border-top: 1px solid rgba(255,255,255,0.1);"></div>
+      <details class="fold mb-md"><summary>Starthilfe und weitere Aktionen</summary>
+      @if (isHintVisible('dashboard-start')) {
+        <app-explanation-notice class="block mb-md inline-help" title="Kurzer Tipp" message="Beginne mit einem Ziel. Details wie Team, Worker oder Policies kannst du spaeter verfeinern.">
+          <button class="secondary btn-small" type="button" (click)="dismissHint('dashboard-start')">Ausblenden</button>
+        </app-explanation-notice>
+      }
 
+      <div class="start-actions mb-md">
+        <app-action-card title="Planen" description="Aus einem Ziel konkrete Aufgaben machen." href="#quick-goal"></app-action-card>
+        <app-action-card title="Diagnostizieren" description="Fehler, Logs oder Startprobleme pruefen." (action)="applyShortcutPreset('diagnose')"></app-action-card>
+        <app-action-card title="Reviewen" description="Aenderungen, Risiken und Tests bewerten." (action)="applyShortcutPreset('review')"></app-action-card>
+        <app-action-card title="Ergebnisse ansehen" description="Resultate und Dateien pruefen." [routerLink]="['/artifacts']"></app-action-card>
+      </div>
+      <app-decision-explanation class="block mb-md" kind="routing" title="Warum Zuweisung sichtbar bleibt"></app-decision-explanation>
+
+      </details>
         <app-dashboard-guided-goal-wizard
           [goalModes]="goalModes"
           [busy]="quickGoalBusy"
           [resetKey]="guidedGoalResetKey"
           (submitGoal)="submitGuidedGoal($event)"
         ></app-dashboard-guided-goal-wizard>
+    }
+    @if (showFirstStartWizard) {
+      <section class="card first-start mb-md" aria-label="Erststart">
+        <div class="row space-between">
+          <div>
+            <h3 class="no-margin">Erster Lauf in drei Schritten</h3>
+            <p class="muted mt-sm no-margin">Starte mit einem neuen Projekt, lasse den Hub Aufgaben planen und pruefe danach Blueprint, Tasks oder Ergebnisse.</p>
+          </div>
+          <button class="secondary btn-small" (click)="completeFirstStartWizard()">Ausblenden</button>
+        </div>
+        <div class="first-start-steps mt-sm" aria-label="Erststart-Schritte">
+          <span><strong>1</strong> Neues Projekt waehlen</span>
+          <span><strong>2</strong> Hub plant Aufgaben</span>
+          <span><strong>3</strong> Pruefen und fortfahren</span>
+        </div>
+        <app-explanation-notice class="block mt-sm inline-help" title="Kontrollierter Start" message="Der Hub bleibt die Steuerungsebene. Ausfuehrung, Review-Bedarf und Sicherheitsgrenzen werden sichtbar, bevor daraus Arbeit entsteht."></app-explanation-notice>
+        <app-mode-card-picker
+          class="block mt-sm"
+          [options]="firstStartOptions"
+          [columns]="3"
+          ariaLabel="Erststart-Auswahl"
+          (selectOption)="chooseFirstStart($event.id)"
+        ></app-mode-card-picker>
       </section>
     }
+
 
     @if (stats) {
       <app-onboarding-checklist />

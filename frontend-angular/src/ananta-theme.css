@@ -1,0 +1,92 @@
+/* Shared Ananta surfaces */
+:root {
+  --bg:#f2f7f6; --fg:#0c323b; --muted:#48636a; --accent:#006953;
+  --border:#d4e2df; --card-bg:#fff; --header-bg:#fffffffa; --surface-soft:#e5f3ed;
+  --tone-primary:#00755e; --tone-primary-strong:#006953; --tone-success-text:#006641;
+  --radius-card:17px; --radius-control:10px;
+}
+body.dark-mode {
+  --bg:#07191f; --fg:#e5f3ed; --muted:#a2bbb9; --accent:#82e6c6;
+  --border:#27444b; --card-bg:#102930; --header-bg:#0c2229f7;
+  --surface-soft:#183b40; --input-bg:#0a2026; --surface-raised:#123239;
+  --tone-primary:#66ddbc; --tone-primary-strong:#007259;
+}
+body {font-family:Inter,"Segoe UI",system-ui,sans-serif}
+button,input,textarea,select {font-family:inherit}
+button {font-weight:550; transition:background .16s,border-color .16s}
+button.primary:hover:not(:disabled), .btn-primary:hover:not(:disabled) {background:#005748;border-color:#005748}
+a:hover {text-decoration:underline;text-underline-offset:3px}
+main:not(.main-flush) {padding:clamp(16px,2.4vw,36px)}
+.card {box-shadow:0 3px 12px #163c4205}
+main:has(app-login) {padding:0!important}
+.login-container,.login-container *,app-dashboard .goal-composer * {box-sizing:border-box}
+.login-container {background:var(--bg);height:auto;min-height:100%;display:grid;
+  grid-template-columns:1.04fr 1fr;align-items:stretch}
+.login-story,.goal-art {position:relative;isolation:isolate;overflow:hidden;
+  color:#e7fff5;background:radial-gradient(ellipse at 58% 35%,#125359 0%,#082e38 44%,#051d2a 90%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center}
+.login-story {padding:clamp(32px,5vh,80px) 7%}
+.leaf-orbit {position:relative;width:min(78%,41vh,410px);aspect-ratio:1.23;display:grid;place-items:center}
+.leaf-orbit:before,.leaf-orbit:after {content:"";position:absolute;z-index:-1;
+  width:104%;aspect-ratio:1;border:1px solid #82edd235;border-radius:50%;
+  outline:1px solid #82edd223;outline-offset:36px}
+.leaf-orbit:after {width:109%;border:0;box-shadow:none;outline:0;
+  background:radial-gradient(circle at 12% 21%,#b0f99d 0 4px,transparent 5px),
+  radial-gradient(circle at 98% 49%,#83e3d9 0 3px,transparent 4px),radial-gradient(circle at 28% 93%,#83e3d9 0 3px,transparent 4px)}
+.leaf-orbit img {width:98%;height:100%;position:absolute;object-fit:contain;filter:drop-shadow(0 16px 14px #02161a55)}
+.story-copy {margin-top:clamp(28px,6vh,80px);text-align:center;z-index:1}
+.overline {letter-spacing:.18em;font-weight:700;font-size:12px;color:var(--accent)}
+.story-copy .overline {color:#b4edc9}
+.story-copy h1 {font-size:clamp(35px,3.8vw,68px);letter-spacing:-.05em;line-height:1.08;margin:14px 0}
+.story-copy em {font-style:normal;color:#acfa97}
+.story-copy p {font-size:clamp(15px,1.22vw,21px);line-height:1.55;color:#cee4e6;margin:18px 0 26px}
+.login-container .login-card {align-self:center;justify-self:center;width:min(83%,450px);margin:38px auto;
+  padding:0;background:transparent;box-shadow:none;border:0}
+.login-card h2 {font-size:clamp(29px,3vw,40px);margin:10px 0 26px;letter-spacing:-.045em}
+.login-card .form-group {margin-bottom:18px}
+.login-card .form-group label {margin-bottom:7px;font-size:14px;font-weight:600}
+.login-card .form-group input,.login-card button {font-size:16px;min-height:46px;border-radius:12px;padding:11px 15px;border-color:var(--border)}
+.login-card .forgot-password a,.login-card .link-plain {color:var(--accent)}
+.login-card .forgot-password {margin-top:16px}
+.login-card .pair-access {border-top:1px solid var(--border);margin-top:25px;padding-top:20px}
+.login-card .pair-access summary {cursor:pointer;font-size:14px;color:var(--muted);margin-bottom:12px}
+.login-card .mfa-hint {line-height:1.55}
+app-dashboard {display:block;max-width:1320px;margin:auto}
+.desk-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px;flex-wrap:wrap}
+.desk-heading h1 {font-size:clamp(24px,2vw,32px);letter-spacing:-.04em;margin:0}
+.desk-heading a {font-weight:600;font-size:14px}
+.goal-composer {display:grid;grid-template-columns:minmax(0,2fr) minmax(265px,1fr);
+  border:1px solid var(--border);border-radius:24px;overflow:hidden;margin-bottom:15px;
+  background:var(--card-bg);box-shadow:0 9px 36px #062d3210}
+.goal-art {gap:24px;padding:28px 8px;min-height:285px}
+.goal-art .leaf-orbit {width:min(68%,240px)}
+.goal-art app-ananta-film {z-index:1}
+.goal-core {padding:clamp(20px,3vw,44px);min-width:0}
+.goal-core h2 {font-size:clamp(25px,2.55vw,43px);line-height:1.12;letter-spacing:-.045em;margin:10px 0 24px}
+.goal-core .flex-1 {min-width:185px}
+.goal-core input {padding:14px;font-size:16px;border:1px solid var(--border);background:var(--bg);min-height:49px}
+.goal-core button {min-height:40px}
+.goal-core button[aria-label^="Goal planen"] {background:var(--tone-primary-strong);color:white;padding:13px 20px}
+.goal-tools {display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.goal-tools button {border-radius:28px;background:var(--surface-soft);border-color:transparent;color:var(--accent);padding:8px 14px}
+.goal-tools button:hover {border-color:currentColor}
+.goal-suggestions {margin-top:16px}
+.fold {padding:15px 20px;background:var(--card-bg);border-radius:var(--radius-card);border:1px solid var(--border)}
+.fold summary,.goal-suggestions summary {cursor:pointer;color:var(--accent);font-size:14px;font-weight:600}
+.fold[open]>summary,.goal-suggestions[open]>summary {margin-bottom:18px}
+@media(max-width:800px){
+  .login-container,.goal-composer {grid-template-columns:minmax(0,1fr)}
+  .login-story,.goal-art {flex-direction:row;gap:16px;padding:20px 14px;min-height:0}
+  .login-story .leaf-orbit {width:32%;max-width:165px}
+  .story-copy {text-align:left;margin:0}
+  .story-copy h1 {font-size:clamp(22px,5vw,36px);margin:0 0 14px}
+  .story-copy p,.story-copy .overline,.login-card>img {display:none}
+  .story-copy .film-open {font-size:12px;padding:7px 10px}
+  .login-container {grid-template-rows:auto 1fr}
+  .login-container .login-card {width:min(88%,460px);align-self:start;margin:25px auto}
+  .login-card h2 {margin-top:0}
+  .goal-art .leaf-orbit {width:78px}
+  .goal-core .flex-1 {flex-basis:100%}
+  .goal-tools button {font-size:12px;padding-inline:10px}
+  .goal-art .film-open {font-size:12px;padding:8px}
+}
