@@ -147,12 +147,13 @@ partial class Trio
         int size
         {
             get {
-                return (int)Math.Ceiling(114 * scale);
+                return (int)Math.Ceiling(diameter * scale);
             }
         }
         public Pet(int i)
         {
             id = i;
+            RestoreMotion();
             var assembly = Assembly.GetExecutingAssembly();
             foreach (string key in assembly.GetManifestResourceNames())
             {
@@ -171,8 +172,8 @@ partial class Trio
             }
             picture.Source = clips["idle"][0];
             RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
-            win = new Window { Width = 114,
-                               Height = 114,
+            win = new Window { Width = diameter,
+                               Height = diameter,
                                WindowStyle = WindowStyle.None,
                                AllowsTransparency = true,
                                Background = Brushes.Transparent,
@@ -182,6 +183,14 @@ partial class Trio
                                ResizeMode = ResizeMode.NoResize,
                                Content = picture,
                                Title = names[i] + " · " + roles[i] };
+            win.PreviewMouseWheel += (o, e) =>
+            {
+                if ((F.Control.ModifierKeys & F.Keys.Control) != 0)
+                {
+                    Zoom(e.Delta > 0 ? 10 : -10);
+                    e.Handled = true;
+                }
+            };
             win.MouseLeftButtonDown += (o, e) =>
             {
                 if (pointing == this)
@@ -228,7 +237,11 @@ partial class Trio
         public void Home()
         {
             var b = F.Screen.PrimaryScreen.WorkingArea;
-            x = tx = Math.Max(b.Left, b.Right - 16 - (3 - id) * (size + 8));
+            int offset = 0;
+            foreach (var p in pets)
+                if (p.id < id)
+                    offset += p.size + 8;
+            x = tx = Math.Max(b.Left, b.Right - 16 - offset - size);
             y = ty = b.Bottom - size - 12;
             Place();
             change = DateTime.Now.AddSeconds(24 + id * 13);
@@ -261,7 +274,8 @@ partial class Trio
                 double score =
                     Math.Min(500, Math.Abs(u + size / 2 - m.X) + Math.Abs(v + size / 2 - m.Y)) + rng.Next(120);
                 foreach (var p in pets)
-                    if (p != this && Math.Abs(u - p.tx) < size + 10 && Math.Abs(v - p.ty) < size + 10)
+                    if (p != this && u < p.tx + p.size + 10 && u + size + 10 > p.tx && v < p.ty + p.size + 10 &&
+                        v + size + 10 > p.ty)
                         score -= 1000;
                 if (score > best)
                 {
@@ -305,21 +319,48 @@ partial class Trio
                 win.Show();
             if (following != this && !b.Contains((int)tx + size / 2, (int)ty + size / 2))
                 Home();
-            if (following == this)
+            bool active = following == this;
+            var profile = active && (mode == 0 || mode == 4) ? "follow" : modes[mode];
+            var rule = rules.actions[profile + "/" + cursor.state];
+            bool automatic = rule.kind != "suggest_target" && rule.kind != "no_action";
+            if (active)
             {
-                Track(m);
-            }
-            else if (!locked && !pinned && (F.Control.ModifierKeys & F.Keys.Control) == 0)
-            {
-                bool near = Math.Abs(m.X - x - size / 2) < size * .74 && Math.Abs(m.Y - y - size / 2) < size * .74;
-                if (near && avoid == default(DateTime))
-                    avoid = now.AddMilliseconds(700);
-                if (!near)
-                    avoid = default(DateTime);
-                if ((near && now >= avoid) || now > change)
+                if (here)
                 {
-                    Pick(b, m);
-                    avoid = now.AddSeconds(2);
+                    tx = x;
+                    ty = y;
+                    Track(m);
+                }
+                else if (!bar.IsMouseOver && (F.Control.ModifierKeys & (F.Keys.Control | F.Keys.Shift)) == 0)
+                {
+                    Chase(m, now, rule, true);
+                    Track(m);
+                }
+                else
+                {
+                    tx = x;
+                    ty = y;
+                }
+            }
+            else if (!locked && !pinned && (F.Control.ModifierKeys & F.Keys.Control) == 0 && !win.IsMouseOver &&
+                     rule.kind != "no_action" && (desk == null || !desk.IsVisible))
+            {
+                if (automatic)
+                    Chase(m, now, rule, false);
+                else
+                {
+                    bool near = Math.Abs(m.X - x - size / 2) < size * .74 && Math.Abs(m.Y - y - size / 2) < size * .74;
+                    if (near && avoid == default(DateTime))
+                        avoid = now.AddMilliseconds(700);
+                    if (!near)
+                        avoid = default(DateTime);
+                    if ((near && now >= avoid) || now > change)
+                    {
+                        Pick(b, m);
+                        if (!near && rng.Next(4) == 0)
+                            React("waving");
+                        avoid = now.AddSeconds(2);
+                    }
                 }
             }
             else
@@ -330,12 +371,18 @@ partial class Trio
             double dx = tx - x, dy = ty - y, dist = Math.Sqrt(dx * dx + dy * dy);
             if (dist > 0)
             {
-                double f = Math.Min(1, (following == this ? Math.Max(25, dist * .4) : 11) / dist);
+                double speed = rule.kind == "lurk_near" ? .14 : rules.speed_factor;
+                double step = automatic ? Math.Min(rule.max_step * 36 * scale, Math.Max(5, dist * speed))
+                                        : rule.max_step * 3.6 * scale;
+                double f = Math.Min(1, step / dist);
                 x += dx * f;
                 y += dy * f;
                 Place();
             }
-            if (following == this)
+            if (active && !here && center == 0 && !bar.IsMouseOver &&
+                (F.Control.ModifierKeys & (F.Keys.Control | F.Keys.Shift)) == 0)
+                Track(m);
+            if (following == this && !here && center != 0)
                 DrawTail(false);
             string state = dist > 1 ? (dx < 0 ? "running-left" : "running-right") : now < until ? action : "idle";
             if (!clips.ContainsKey(state))
@@ -363,6 +410,7 @@ partial class Trio
     static int Main(string[] args)
     {
         SetProcessDPIAware();
+        LoadRules();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using (var g = D.Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96.0;
         if (args.Length > 0 && args[0] == "--test-hub")
@@ -447,6 +495,7 @@ partial class Trio
                     if (selection == SelectionState.Press)
                         return;
                     var m = F.Cursor.Position;
+                    cursor.Observe(m, now);
                     foreach (var p in pets)
                         p.Tick(now, m);
                 };

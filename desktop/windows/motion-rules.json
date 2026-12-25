@@ -1,0 +1,216 @@
+[
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.mouse",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "eq": [
+        "active_panel",
+        "play"
+      ]
+    },
+    "action": {
+      "kind": "suggest_target",
+      "max_step": 3
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Explore free space, react and give the pointer room"
+    }
+  },
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.mouse",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "eq": [
+        "active_panel",
+        "follow"
+      ]
+    },
+    "action": {
+      "kind": "smooth_follow",
+      "max_step": 6
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Maintain pointer distance"
+    }
+  },
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.mouse",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "all": [
+        {
+          "eq": [
+            "active_panel",
+            "predict"
+          ]
+        },
+        {
+          "eq": [
+            "policy_state",
+            "steady"
+          ]
+        }
+      ]
+    },
+    "action": {
+      "kind": "fast_target",
+      "max_step": 9
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Use short lead for consistent pointer movement"
+    }
+  },
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.mouse",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "all": [
+        {
+          "eq": [
+            "active_panel",
+            "predict"
+          ]
+        },
+        {
+          "eq": [
+            "policy_state",
+            "moving"
+          ]
+        }
+      ]
+    },
+    "action": {
+      "kind": "smooth_follow",
+      "max_step": 6
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Drop lead on turns"
+    }
+  },
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.mouse",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "any": [
+        {
+          "all": [
+            {
+              "eq": [
+                "active_panel",
+                "predict"
+              ]
+            },
+            {
+              "eq": [
+                "policy_state",
+                "idle"
+              ]
+            }
+          ]
+        },
+        {
+          "eq": [
+            "active_panel",
+            "lurk"
+          ]
+        }
+      ]
+    },
+    "action": {
+      "kind": "lurk_near",
+      "max_step": 3
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Keep the focus clear and settle nearby"
+    }
+  },
+  {
+    "dsl_version": "2.0",
+    "observe": {
+      "sources": [
+        "tui.mouse",
+        "tui.history"
+      ]
+    },
+    "match": {
+      "eq": [
+        "active_panel",
+        "still"
+      ]
+    },
+    "action": {
+      "kind": "no_action",
+      "max_step": 1
+    },
+    "safety": {
+      "safety_class": "ui_motion_only",
+      "allowed_capabilities": [
+        "read_local_context"
+      ]
+    },
+    "provenance": {
+      "created_by": "ananta-desktop",
+      "rationale": "Stay where the user placed the pet"
+    }
+  }
+]

@@ -1,0 +1,85 @@
+{
+  "actions": {
+    "follow/idle": {
+      "confidence": 0.8,
+      "kind": "smooth_follow",
+      "max_step": 6
+    },
+    "follow/moving": {
+      "confidence": 0.8,
+      "kind": "smooth_follow",
+      "max_step": 6
+    },
+    "follow/steady": {
+      "confidence": 0.8,
+      "kind": "smooth_follow",
+      "max_step": 6
+    },
+    "lurk/idle": {
+      "confidence": 0.8,
+      "kind": "lurk_near",
+      "max_step": 3
+    },
+    "lurk/moving": {
+      "confidence": 0.8,
+      "kind": "lurk_near",
+      "max_step": 3
+    },
+    "lurk/steady": {
+      "confidence": 0.8,
+      "kind": "lurk_near",
+      "max_step": 3
+    },
+    "play/idle": {
+      "confidence": 0.8,
+      "kind": "suggest_target",
+      "max_step": 3
+    },
+    "play/moving": {
+      "confidence": 0.8,
+      "kind": "suggest_target",
+      "max_step": 3
+    },
+    "play/steady": {
+      "confidence": 0.8,
+      "kind": "suggest_target",
+      "max_step": 3
+    },
+    "predict/idle": {
+      "confidence": 0.8,
+      "kind": "lurk_near",
+      "max_step": 3
+    },
+    "predict/moving": {
+      "confidence": 0.8,
+      "kind": "smooth_follow",
+      "max_step": 6
+    },
+    "predict/steady": {
+      "confidence": 0.8,
+      "kind": "fast_target",
+      "max_step": 9
+    },
+    "still/idle": {
+      "confidence": 0.8,
+      "kind": "no_action",
+      "max_step": 1
+    },
+    "still/moving": {
+      "confidence": 0.8,
+      "kind": "no_action",
+      "max_step": 1
+    },
+    "still/steady": {
+      "confidence": 0.8,
+      "kind": "no_action",
+      "max_step": 1
+    }
+  },
+  "follow_distance": 4,
+  "linger_distance": 6,
+  "lurk_idle_seconds": 2.0,
+  "lurk_threshold_px": 3,
+  "lurk_update_interval_ms": 500,
+  "speed_factor": 0.45
+}

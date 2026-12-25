@@ -139,7 +139,7 @@ partial class Trio
         }
         void DrawTail(bool found)
         {
-            var start = new Point(x / scale + 57, y / scale + 84);
+            var start = new Point(x / scale + diameter * .5, y / scale + diameter * .74);
             var end = new Point(aim.X / scale, aim.Y / scale);
             if (Math.Abs(start.X - end.X) > 1900 || Math.Abs(start.Y - end.Y) > 1400)
             {

@@ -239,6 +239,7 @@ partial class Trio
     static void SelfTest()
     {
         TestSelection();
+        CheckMotion();
         var rect = Crop(new D.Rectangle(-1920, 0, 1920, 1080), new D.Point(-1, 5), 640, 320);
         var list = new List<Pet.Word> { new Pet.Word { label = "Weiter", x = 85, y = 42, line = 1 },
                                         new Pet.Word { label = "Speichern", x = 490, y = 81, line = 2 },
@@ -253,6 +254,7 @@ partial class Trio
         foreach (var p in pets)
         {
             p.Build();
+            p.CheckPreferences();
             p.CheckTail();
             p.CheckQuick();
             p.CheckPicture();
@@ -290,6 +292,18 @@ partial class Trio
             add("Schnellanalyse", () => Quick(true));
             add("Großes Fenster", () => Open(0));
             add("Konfiguration", () => Open(2));
+            add("Sichtfeld um mich zeigen", () => BeginScope(true));
+            var styles = new MenuItem { Header = "Bewegung" };
+            for (int k = 0; k < labels.Length; k++)
+            {
+                int n = k;
+                var item = new MenuItem { Header = labels[n], IsChecked = mode == n };
+                item.Click += (o, e) => SetMode(n);
+                styles.Items.Add(item);
+            }
+            menu.Items.Add(styles);
+            add("Größer   +10 %", () => Zoom(10));
+            add("Kleiner   −10 %", () => Zoom(-10));
             add(following == this ? "Folgen beenden" : "Maus folgen", Follow);
             add(pinned ? "Freigeben" : "Fixieren", () =>
                                                    {
@@ -324,24 +338,27 @@ partial class Trio
         void Track(D.Point point)
         {
             var b = F.Screen.FromPoint(point).Bounds;
-            if (bar.IsMouseOver || (F.Control.ModifierKeys & (F.Keys.Shift | F.Keys.Control)) != 0)
-                return;
-            aim = point;
-            area = Crop(b, point, w, h);
+            aim = here || center == 0 ? new D.Point((int)x + size / 2, (int)y + size / 2)
+                  : center == 2       ? cursor.Ahead(lead, b)
+                                      : point;
+            area = Crop(F.Screen.FromPoint(aim).Bounds, aim, w, h);
             outline.Width = area.Width / scale + 4;
             outline.Height = area.Height / scale + 4;
             outline.Left = area.Left / scale - 2;
             outline.Top = area.Top / scale - 2;
-            int gap = (int)(28 * scale);
-            tx = point.X + size + gap < b.Right ? point.X + gap : Math.Max(b.Left, point.X - size - gap);
-            ty = Math.Max(b.Top, Math.Min(point.Y - size * .68, b.Bottom - size));
         }
         void Follow()
         {
+            BeginScope(false);
+        }
+        void BeginScope(bool stationary)
+        {
             if (following == this)
             {
+                bool same = stationary == here;
                 Stop();
-                return;
+                if (same)
+                    return;
             }
             if (desk == null)
                 Build();
@@ -369,6 +386,8 @@ partial class Trio
                     p.desk.Hide();
             foreach (var p in pets)
                 p.HideQuick();
+            here = stationary;
+            nextLurk = DateTime.MinValue;
             aim = F.Cursor.Position;
             following = this;
             outline = new Window { Topmost = true,
@@ -381,7 +400,7 @@ partial class Trio
                                    Content = new Border { BorderBrush = Brushes.MediumSpringGreen,
                                                           BorderThickness = new Thickness(2) } };
             var row = Row();
-            row.Children.Add(Label(names[id] + " · Rechts ziehen"));
+            row.Children.Add(Label(names[id] + (here ? " · Umgebung" : " · Rechts ziehen")));
             var chatButton = Btn("Chat · Strg+Alt+C", () => Quick(false));
             row.Children.Add(chatButton);
             var capture = Btn("Lesen  ·  Strg+Alt+L", ReadArea);
@@ -574,7 +593,8 @@ partial class Trio
             answer = Box(202, true);
             analysis.Children.Add(answer);
             var config = Tab("Konfiguration");
-            config.Children.Add(Label("Lesebereich um die Maus · Breite × Höhe in Pixeln"));
+            MotionPanel(config);
+            config.Children.Add(Label("Sichtfeld · Breite × Höhe in Pixeln"));
             buttons = Row();
             width = Box(42, false);
             height = Box(42, false);
@@ -586,6 +606,15 @@ partial class Trio
             buttons.Children.Add(Label(" × "));
             buttons.Children.Add(height);
             config.Children.Add(buttons);
+            var motionActions = Row();
+            motionActions.Children.Add(Btn("Speichern", () =>
+                                                        {
+                                                            if (Save())
+                                                                note.Text = "Für " + names[id] + " gespeichert.";
+                                                        }));
+            motionActions.Children.Add(
+                Chip("Sichtfeld um mich zeigen", () => BeginScope(true), "Vorschau ohne Aufnahme"));
+            config.Children.Add(motionActions);
             config.Children.Add(Label("OCR-Sprache"));
             language = new ComboBox { ItemsSource = new[] { "Deutsch + Englisch", "Deutsch", "Englisch" },
                                       SelectedIndex = 0, Margin = new Thickness(5) };
@@ -635,9 +664,18 @@ partial class Trio
             }
             try
             {
+                if (mode != modePicker.SelectedIndex)
+                {
+                    pinned = false;
+                    nextLurk = DateTime.MinValue;
+                }
+                mode = modePicker.SelectedIndex;
+                center = centerPicker.SelectedIndex;
+                lead = (int)leadPicker.Value;
                 Directory.CreateDirectory(Path.GetDirectoryName(Config));
-                File.WriteAllText(Config, Json().Serialize(new[] { w, h, language.SelectedIndex, detail.SelectedIndex,
-                                                                   vision.IsChecked == true ? 1 : 0 }));
+                File.WriteAllText(
+                    Config, Json().Serialize(new[] { w, h, language.SelectedIndex, detail.SelectedIndex,
+                                                     vision.IsChecked == true ? 1 : 0, percent, mode, center, lead }));
                 return true;
             }
             catch

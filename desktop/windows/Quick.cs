@@ -263,10 +263,12 @@ partial class Trio
             double left = bounds.Left / scale + 6, right = bounds.Right / scale - 6;
             double top = bounds.Top / scale + 6, bottom = bounds.Bottom / scale - 6;
 
-            bool onRight = px + 110 + bubble.Width <= right;
-            bubble.Left = Math.Max(left, Math.Min(right - bubble.Width, onRight ? px + 110 : px - bubble.Width + 4));
-            bubble.Top = Math.Max(top, Math.Min(bottom - bubble.ActualHeight, py + 55 - bubble.ActualHeight * .5));
-            bool above = bubble.Top + bubble.ActualHeight * .5 < py + 55;
+            bool onRight = px + diameter - 4 + bubble.Width <= right;
+            bubble.Left =
+                Math.Max(left, Math.Min(right - bubble.Width, onRight ? px + diameter - 4 : px - bubble.Width + 4));
+            bubble.Top =
+                Math.Max(top, Math.Min(bottom - bubble.ActualHeight, py + diameter * .5 - bubble.ActualHeight * .5));
+            bool above = bubble.Top + bubble.ActualHeight * .5 < py + diameter * .5;
             bubbleCard.CornerRadius = onRight
                                           ? (above ? new CornerRadius(17, 17, 17, 3) : new CornerRadius(3, 17, 17, 17))
                                           : (above ? new CornerRadius(17, 17, 3, 17) : new CornerRadius(17, 3, 17, 17));
@@ -286,7 +288,7 @@ partial class Trio
             change = DateTime.Now.AddSeconds(12);
             avoid = DateTime.Now.AddSeconds(2);
             if (again && !hidden && !closing && following == null && !working)
-                Follow();
+                BeginScope(here);
         }
         public void Quick(bool analysis, bool fromCapture = false)
         {
