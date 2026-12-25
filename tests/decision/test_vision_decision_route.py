@@ -619,3 +619,72 @@ def test_service_failures_are_normal_path_without_any_value(
     assert SECRET_TEXT not in res.get_data(as_text=True)
     assert audit.call_args.args[1]["decision"]["hub_action"] == "normal_path"
     assert KEY not in json.dumps(audit.call_args.args[1])
+
+
+def test_basalt_screen_adapter(client, admin_auth_header, enabled, monkeypatch, tmp_path):
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from agent.services import basalt_vision as b
+    from desktop.windows.basalt_session import serve
+
+    if not hasattr(socket, "AF_UNIX") or not hasattr(__import__("os"), "getuid"):
+        pytest.skip("WSL socket")
+    monkeypatch.setattr(b, "SESSION", tmp_path / "vision.sock")
+    calls = []
+
+    def post(url, query, timeout):
+        calls.append(url)
+        if url == "/health":
+            return dict(status="ok", service="basalt", model=b.MODEL, api_key=True, loaded=True, images=True)
+        assert query["model"] == b.MODEL and query["logprobs"] and query["response_format"]["json_schema"]["strict"]
+        assert query["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+        return _basalt_answer()
+
+    thread = threading.Thread(
+        target=serve,
+        args=(SimpleNamespace(post=post), SimpleNamespace(guard=lambda: None), 10),
+        kwargs={"once": True},
+        daemon=True,
+    )
+    thread.start()
+    for _ in range(100):
+        if b.session_ready():
+            break
+        time.sleep(0.01)
+    local = Transport()
+    with enabled(_runtime(local)):
+        reply = _post(client, admin_auth_header, path=ROUTE + "/basalt", task="screen-region-v1", images=[_uri()])
+        assert reply.status_code == 200
+        data = reply.get_json()["data"]
+        assert data["provenance"]["provider"] == "basalt"
+        assert data["fields"]["surface"]["value"] == "dialog"
+        assert data["fields"]["surface"]["hub_action"] == "confirm"
+        assert not data["grants_permission"]
+        assert _post(client, admin_auth_header, runner="basalt", task="shapes-v1", images=[_uri()]).status_code == 422
+        thread.join(timeout=2)
+        assert not thread.is_alive() and not b.SESSION.exists()
+        assert (
+            _post(client, admin_auth_header, runner="basalt", task="screen-region-v1", images=[_uri()]).status_code
+            == 503
+        )
+    assert not local.calls and calls == ["/health", "/v1/chat/completions"]
+
+
+def _basalt_answer(score=-0.01):
+    tokens = [{"token": '{"id":"'}, {"token": "3", "logprob": score}, {"token": '"}'}]
+    return dict(
+        model="qwen4-basalt",
+        choices=[dict(finish_reason="stop", message={"content": '{"id":"3"}'}, logprobs=dict(content=tokens))],
+    )
+
+
+def test_basalt_rejects_bad_scores_and_abstains():
+    from agent.services.basalt_vision import translate
+
+    limits = {"min_probability": 0.8, "min_margin": 0.3}
+    assert translate(_basalt_answer(-1), limits)["results"][0]["abstained"] == ["surface"]
+    for score in (None, float("nan"), 0.2, True):
+        with pytest.raises(ValueError):
+            translate(_basalt_answer(score), limits)

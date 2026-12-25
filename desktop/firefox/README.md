@@ -2,9 +2,13 @@
 
 Im Repository-Stamm erstellt `python3 desktop/firefox/package.py /pfad/zur/ausgabe` ein Paket mit den vorhandenen Animationen, der Erweiterung und den Python-Modulen für die lokale Anbindung. Als Ziel ein separates Verzeichnis außerhalb des Checkouts wählen.
 
+## Basalt ab 0.6
+
+**Qwen4 35B · Basalt (RTX)** verwendet unter Windows eine [betreute Dockweave-Sitzung](../windows/README.md#qwen4-über-basalt-experimentell). Die Auswahl ist pro Figur gespeichert. Ohne Sitzung bleibt die Bildklassifikation aus. Das Aktivieren von Vision beim Lesen ändert keine Bildschirmfreigabe.
+
 ## Bildmodelle ab 0.5
 
-Unter **Einstellungen → Bildmodell** pro Figur Qwen3-VL, Inkling 2 Mini oder Qwen4 35B A3B auswählen und **Vision beim Lesen** aktivieren. Bei einer gekoppelten Figur gilt die Auswahl auch für die Windows-App ab dieser Version. Nur die Bildklassifikation nutzt diese Einstellung. [Speicherbedarf und lokale Installation](../windows/README.md#arbeitsspeicher-für-vision-decision) beschreibt das Windows-Profil. macOS verwendet weiterhin das Modell des dortigen Hubs.
+Unter **Einstellungen → Bildmodell** pro Figur Qwen3-VL, Inkling 2 Mini oder Qwen4 35B A3B auswählen und **Vision beim Lesen** aktivieren. Bei einer gekoppelten Figur gilt die Auswahl auch für die Windows-App ab dieser Version. Nur die Bildklassifikation nutzt diese Einstellung. [Speicherbedarf und lokale Installation](../windows/README.md#arbeitsspeicher-für-vision-decision-mit-llamacpp) beschreibt das Windows-Profil. macOS verwendet weiterhin das Modell des dortigen Hubs.
 
 ## Gemeinsame Profile ab 0.4
 

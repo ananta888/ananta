@@ -174,6 +174,7 @@ def _audit(event: str, principal: VoicePrincipal, endpoint: str, operation: str,
     return audit_id
 
 
+@vision_decision_bp.route(DECISION_ROUTE + "/basalt", methods=["POST"])
 @vision_decision_bp.route(DECISION_ROUTE, methods=["POST"])
 @check_auth
 def vision_decision():
@@ -194,6 +195,17 @@ def vision_decision():
         return _error(
             422, "vision_decision.invalid_text", f"text must be a string of at most {MAX_TEXT_CHARS} characters"
         )
+    runner = "basalt" if request.path.endswith("/basalt") else body.get("runner", "llama.cpp")
+    if runner == "basalt":
+        from agent.services.basalt_vision import basalt_runtime
+
+        if task_id != "screen-region-v1" or text or not isinstance(body.get("images"), list) or len(body["images"]) != 1:
+            return _error(422, "vision_decision.basalt_scope", "Basalt requires one screen region without text")
+        runtime = basalt_runtime(runtime)
+        if runtime is None:
+            return _error(503, "vision_decision.basalt_unavailable", "No compatible managed Basalt session")
+    elif runner != "llama.cpp":
+        return _error(422, "vision_decision.unknown_runner", "Unknown vision runner")
     config = runtime.provider.config
     principal = _principal()
     try:

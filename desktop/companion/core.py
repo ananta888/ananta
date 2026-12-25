@@ -24,7 +24,7 @@ def handle(request, hub, desktop):
     if op == "chat":
         body = {key: request[key] for key in ("message", "history", "mode", "screen", "style") if key in request}
         return hub(op, role, body)
-    if op != "analyse" or request.get("gpu") not in ("qwen", "inkling", "qwen4"):
+    if op != "analyse" or request.get("gpu") not in ("qwen", "inkling", "qwen4", "basalt"):
         raise ValueError("Unbekannte Aktion")
     from PIL import Image
 
@@ -42,13 +42,16 @@ def handle(request, hub, desktop):
     text = hub("ocr", role, {"image": image, "language": lang})
     scene = hub("vision", role, {"image": image, "gpu": request["gpu"]}) if request.get("vision", True) else {}
     status = {
+        "basalt_offline": "Keine aktive Basalt-Sitzung",
         "vision_memory": "Zu wenig freier Speicher",
         "vision_missing": "Modelldatei fehlt",
         "vision_start": "Start fehlgeschlagen",
         "vision_busy": "Vision belegt, bitte erneut versuchen",
     }
     runtime = {}
-    if scene.get("mode") in ("cpu", "vulkan"):
+    if scene.get("mode") == "basalt":
+        runtime["runtime"] = "Qwen4 35B · Basalt (RTX)"
+    elif scene.get("mode") in ("cpu", "vulkan"):
         name = {"qwen": "Qwen3-VL", "inkling": "Inkling 2 Mini", "qwen4": "Qwen4 35B"}[request["gpu"]]
         runtime["runtime"] = name + (" · CPU" if scene["mode"] == "cpu" else " · Radeon")
     elif scene.get("error"):

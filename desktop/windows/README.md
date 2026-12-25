@@ -32,7 +32,21 @@ Unter **Strg + Rechtsklick → Modell für die Erkundung** wählst du bei beende
 
 Diese Auswahl lässt das Chatmodell und die Arbeitsaufträge unverändert. **Vision Decision** hat eine eigene Wahl je Figur für manuell gesendete Bilder oder optionales Lesen. Qwen3-VL 2B ist die schnelle Voreinstellung. Inkling 2 Mini und Qwen4 35B A3B benötigen mehr Speicher und Ladezeit. Speichern und dann ein Bild senden. Der Dienst wechselt beim nächsten Bild. Ein belegter Dienst meldet sich zurück, OCR bleibt verfügbar. Die Ergebniszeile zeigt Modell und Ausführungsmodus. Die Auswahl betrifft die Bildtyp-Erkennung über `screen-region-v1`. Chat und Navigation behalten ihre eigenen Modelle.
 
-### Arbeitsspeicher für Vision Decision
+### Qwen4 über Basalt (experimentell)
+
+Für **Qwen4 35B · Basalt (RTX)** braucht das lokale Profil das NVFP4-Modell in Basalt 0.10.0 und eine verfügbare NVIDIA-Blackwell-GPU. Der Radeon-Dienst bleibt unabhängig. Die Auswahl startet keinen GPU-Wechsel und fällt bei fehlender Sitzung nicht auf llama.cpp zurück. OCR läuft separat weiter. Die Auswahl gilt für Vision Decision, nicht für das Chatmodell.
+
+Die betreute Sitzung läuft in der vorhandenen Dockweave-Prüfstufe für 8192 Tokens. Sie beansprucht die gemeinsame GPU und kann den Inkling-Dienst vorübergehend anhalten. Nur in einem dafür vorgesehenen Zeitfenster im Ubuntu-Checkout ausführen. Die Reservierung, Modellprüfung und Wiederherstellung bleiben bei Dockweave.
+
+```bash
+python3 -m desktop.windows.basalt_session --managed-8k
+```
+
+Erst nach den regulären Prüfungen öffnet der Prozess für bis zu fünf Minuten eine benutzereigene Unix-Socket-Verbindung. Während dieser Zeit kann eine Figur ein Bild senden. Der Dienst schließt die Verbindung vor Rückgabe der GPU. Kein Schlüssel wird an die Oberfläche oder den Hub weitergereicht. Ein vorhandener Socket wird nicht überschrieben.
+
+Der authentifizierte Hub akzeptiert `POST /v1/vision/decision/basalt` oder `runner=basalt` an der normalen Decision-Route mit `screen-region-v1` und genau einem Bild ohne Zusatztext. Das lokale Modell erhält ein festes Klassifikationsschema. Nur ein eindeutig zugeordnetes Zifferntoken mit gültiger Log-Wahrscheinlichkeit zählt. Der Abstand zur stärksten Alternative wird konservativ durch die übrige Wahrscheinlichkeitsmasse begrenzt. Das Verfahren ist nicht mit der Baumwertung des llama.cpp-Forks kalibriert. Die Hub-Prüfungen bleiben wirksam. Bei verlangter Cache-Isolation bleibt der Adapter gesperrt. Die Antwort erteilt keine Eingaberechte.
+
+### Arbeitsspeicher für Vision Decision mit llama.cpp
 
 Der Dienst lädt jeweils ein Bildmodell. Er nutzt die Windows-Speichermessung und die Reserve aus dem lokalen Radeon-Profil. Ohne Profil gilt eine Reserve von 20 GiB. Geschätzter freier Platz oberhalb der Reserve für Vulkan ist 5 GiB für Qwen3-VL, 23 GiB für Inkling und 38 GiB für Qwen4. Der Dienst prüft nach dem Entladen erneut und überwacht den freien Speicher während des Betriebs. Die Messung kann kurzfristige Spitzen nicht ausschließen.
 

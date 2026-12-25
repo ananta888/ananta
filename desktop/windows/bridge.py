@@ -24,7 +24,7 @@ def call():
         path += "/ocr"
     elif req["op"] == "vision":
         gpu = body.get("gpu", "qwen")
-        if gpu not in ("qwen", "inkling", "qwen4"):
+        if gpu not in ("qwen", "inkling", "qwen4", "basalt"):
             raise ValueError()
         path = "/v1/vision/decision"
         body = {"task": "screen-region-v1", "images": [body["image"]]}
@@ -66,7 +66,13 @@ def call():
                 allow_redirects=False,
             )
 
-        if req["op"] == "vision":
+        if req["op"] == "vision" and gpu == "basalt":
+            path += "/basalt"
+            res = send()
+            if res.status_code != 200:
+                return {"error": "basalt_offline"}
+            runtime = {"model": "qwen4-basalt", "mode": "basalt"}
+        elif req["op"] == "vision":
             if not starter.is_file():
                 raise ValueError("local GPU service missing")
             with (profile / "vision.lock").open("a") as lock:
@@ -91,6 +97,10 @@ def call():
         result = res.json()
         data = result.get("data", result)
         if req["op"] == "vision":
+            if gpu == "basalt":
+                source = data.get("provenance", {})
+                if source.get("provider") != "basalt" or source.get("model") != "qwen4-basalt":
+                    return {"error": "basalt_offline"}
             field = data.get("fields", {}).get("surface", {})
             if field.get("hub_action") in ("confirm", "act"):
                 return {"value": field.get("value"), **runtime}

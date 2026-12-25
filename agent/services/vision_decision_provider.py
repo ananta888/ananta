@@ -457,6 +457,7 @@ class VisionDecisionOutcome:
     timings: VisionTimings = field(default_factory=VisionTimings)
     latency_ms: float | None = None
     grants_permission: bool = False
+    backend: str = "llama.cpp-vision-decision"
 
     @classmethod
     def failure(
@@ -466,8 +467,8 @@ class VisionDecisionOutcome:
 
     def provenance(self) -> dict[str, Any]:
         return {
-            "provider": "llama.cpp-vision-decision",
-            "endpoint": DECISION_PATH,
+            "provider": self.backend,
+            "endpoint": "/v1/chat/completions" if self.backend == "basalt" else DECISION_PATH,
             "model": self.model,
             "schema_id": self.schema_id,
             "usage": self.usage.as_dict(),

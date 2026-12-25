@@ -132,7 +132,7 @@ partial class Trio
             center = Value(data, 7, 0, 2, 1);
             lead = Value(data, 8, 60, 320, 160);
             autoSpeak = Value(data,13,0,1,0)==1;
-            visionModel = Value(data, 12, 0, 2, 0);
+            visionModel = Value(data, 12, 0, 3, 0);
             magic = Value(data, 10, 0, 4, 0);
             autoMagic = Value(data, 11, 0, 1, 0) == 1;
             navigator = Value(data, 9, 0, routes.Length - 1, 0);
@@ -161,6 +161,9 @@ partial class Trio
             ApplyMotion(new[] { 640, 320, 0, 0, 0, 100, 0, 1, 160, 0, 0, 0, 2, 0 });
             if (visionKeys[visionModel] != "qwen4")
                 throw new Exception("Qwen4 profile");
+            ApplyMotion(new[] { 640, 320, 0, 0, 0, 100, 0, 1, 160, 0, 0, 0, 3, 0 });
+            if (visionKeys[visionModel] != "basalt")
+                throw new Exception("Basalt profile");
             ResizePet(225);
             if (win.Width != 256.5)
                 throw new Exception("Large size");

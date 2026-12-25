@@ -276,8 +276,8 @@ partial class Trio
         int visionModel;
         ComboBox visionPicker;
         string visionStatus = "";
-        static readonly string[] visionKeys = { "qwen", "inkling", "qwen4" };
-        static readonly string[] visionNames = { "Qwen3-VL 2B", "Inkling 2 Mini", "Qwen4 35B A3B" };
+        static readonly string[] visionKeys = { "qwen", "inkling", "qwen4", "basalt" };
+        static readonly string[] visionNames = { "Qwen3-VL 2B", "Inkling 2 Mini", "Qwen4 35B · llama.cpp", "Qwen4 35B · Basalt (RTX)" };
         async Task<string> ClassifyImage(string image)
         {
             int index = visionModel;
@@ -289,7 +289,7 @@ partial class Trio
                 string value = await Task.Run(() => Call("vision", id, new { image = image, gpu = gpu }, null, info));
                 object mode;
                 if (info.TryGetValue("mode", out mode))
-                    visionStatus = visionNames[index] + (Convert.ToString(mode) == "cpu" ? " · CPU" : " · Radeon");
+                    visionStatus = visionNames[index] + (Convert.ToString(mode) == "basalt" ? "" : Convert.ToString(mode) == "cpu" ? " · CPU" : " · Radeon");
                 return value;
             }
             catch
@@ -299,6 +299,7 @@ partial class Trio
                 string reason;
                 switch (Convert.ToString(error))
                 {
+                case "basalt_offline": reason = "Keine aktive Basalt-Sitzung"; break;
                 case "vision_memory": reason = "Zu wenig freier Speicher"; break;
                 case "vision_missing": reason = "Modelldatei fehlt"; break;
                 case "vision_busy": reason = "Vision belegt, bitte erneut versuchen"; break;
@@ -648,7 +649,7 @@ partial class Trio
                 ItemsSource = visionNames,
                 SelectedIndex = visionModel, Margin = new Thickness(5) };
             config.Children.Add(visionPicker);
-            config.Children.Add(Label("Automatisch · Radeon bevorzugt. Inkling und Qwen4 können bei wenig Speicher lokal auf der CPU laufen. Der Wechsel erfolgt beim nächsten Bild."));
+            config.Children.Add(Label("llama.cpp bevorzugt die Radeon. Basalt benötigt eine aktive Dockweave-Sitzung auf der RTX. Kein automatischer Wechsel bei Basalt."));
             config.Children.Add(Label("Gilt für gesendete Bilder und optional fürs Lesen. Ein Wechsel lädt das Modell neu und kann einige Sekunden dauern."));
             config.Children.Add(vision);
             config.Children.Add(Chip("Diagnoseordner öffnen", OpenDiagnostics,
