@@ -16,7 +16,9 @@ let role = "ananta",
   epoch = 0;
 const query = new URLSearchParams(location.search);
 let windowId = Number(query.get("win")) || null;
-let port;
+let port,
+  remembered = [],
+  requestedCrop = null;
 async function start() {
   if (!windowId) windowId = (await browser.windows.getCurrent()).id;
   port = browser.runtime.connect({
@@ -38,9 +40,15 @@ function selectPanel(event) {
     $("mode").onchange();
   } else if (page === "crop") {
     if (allowed(role, "screen")) $("crop").click();
-    else notify("Bitte zuerst Bild freigeben.");
+    else showAccess();
   } else if (page === "settings") $("settings").scrollIntoView();
   else $("input").focus();
+}
+function showAccess() {
+  requestedCrop = role;
+  permissions();
+  $("allow-screen").focus({ preventScroll: true });
+  $("allow-screen").scrollIntoView({ block: "center" });
 }
 function notify(text) {
   $("status").textContent = text;
@@ -68,10 +76,33 @@ function permissions() {
     $("allow-" + cap).setAttribute("aria-pressed", !!allowed(role, cap));
     $(cap).disabled = !allowed(role, cap);
   }
-  $("crop").disabled = !allowed(role, "screen");
+  const active = !!allowed(role, "screen"),
+    saved = remembered.includes(role);
+  $("rememberScreen").checked = saved;
+  $("screenLink").hidden = active;
+  $("screenLink").textContent = "Bild für " + name(role) + " freigeben →";
+  $("scope").textContent =
+    name(role) +
+    " · " +
+    (saved
+      ? "In diesem Firefox-Profil gespeichert. Sperren löscht die Freigabe."
+      : active
+        ? "Bild bis zum Schließen aktiv."
+        : "Mit „Bild“ einmalig oder hier dauerhaft erlauben.") +
+    " Nur manuell gewählte Tab- und Desktop-Ausschnitte.";
+  $("allow-screen").classList.toggle(
+    "prompt",
+    requestedCrop === role && !active,
+  );
+  $("resumeCrop").hidden = !(requestedCrop === role && active);
 }
 function watch() {
   port.onMessage.addListener((msg) => {
+    if (msg.remembered) {
+      remembered = msg.remembered;
+      if (roles.every((r) => sessions[r])) permissions();
+    }
+    if (msg.saveError) $("saveError").hidden = false;
     if (msg.open) selectPanel(msg.open);
     if (msg.rights) {
       rights = msg.rights;
@@ -278,8 +309,18 @@ async function init() {
   };
   $("hide").onclick = () =>
     talk("hide").catch(() => notify("Kein Trio im Tab."));
-  $("crop").onclick = () =>
-    run(async (r, s, t) => {
+  $("screenLink").onclick = showAccess;
+  $("rememberScreen").onchange = () =>
+    port.postMessage({
+      op: "remember",
+      role,
+      enabled: $("rememberScreen").checked,
+    });
+  $("resumeCrop").onclick = () => $("crop").click();
+  $("crop").onclick = () => {
+    if (!allowed(role, "screen")) return showAccess();
+    requestedCrop = null;
+    return run(async (r, s, t) => {
       const start = await tab();
       notify("Bereich ziehen · bis 960 × 640 · Esc bricht ab");
       const rect = await browser.tabs.sendMessage(start.id, {
@@ -317,6 +358,7 @@ async function init() {
         browser.tabs.sendMessage(start.id, { op: "visible" }).catch(() => {});
       }
     });
+  };
   $("discard").onclick = () => {
     const s = sessions[role];
     s.image = s.screen = null;

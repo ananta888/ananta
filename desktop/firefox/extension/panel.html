@@ -19,6 +19,17 @@
       ><button id="allow-keyboard">Tasten</button>
     </div>
     <small id="rights"></small>
+    <section id="screenAccess">
+      <label
+        ><input id="rememberScreen" type="checkbox" />Bild dauerhaft
+        erlauben</label
+      >
+      <small id="scope"></small>
+      <button id="resumeCrop" hidden>Ausschnitt wählen</button>
+    </section>
+    <small id="saveError" role="alert" hidden
+      >Speichern fehlgeschlagen. Prüfe die Freigabe beim nächsten Öffnen.</small
+    >
     <section id="pairing">
       <small id="connection"></small>
       <div class="row">
@@ -153,6 +164,7 @@
       ><button id="speak">Vorlesen</button>
     </div>
     <div id="status" role="status"></div>
+    <button id="screenLink" hidden>Bild freigeben →</button>
     <textarea
       id="input"
       rows="3"
@@ -169,9 +181,9 @@
     <details>
       <summary>Desktop · Aktionen</summary>
       <p>
-        Rechte gelten bis zur Sperre oder zum Schließen der letzten
-        Seitenleiste. Wähle das Ziel auf dem Hauptbildschirm. Bei Texteingabe
-        hast du vier Sekunden, um das Zielfeld zu fokussieren.
+        Nur die dauerhafte Bildfreigabe bleibt beim Schließen erhalten. Sperren
+        löscht sie. Wähle das Ziel auf dem Hauptbildschirm. Bei Texteingabe hast
+        du vier Sekunden, um das Zielfeld zu fokussieren.
       </p>
       <button id="screen">Bildschirmbereich wählen</button
       ><button id="mouse">Einmal klicken</button
