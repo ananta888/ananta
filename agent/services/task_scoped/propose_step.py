@@ -265,11 +265,22 @@ def _run_propose_step_admitted(
         base_cfg = dict((current_app.config.get("AGENT_CONFIG") or {}))
     scoped_cfg = dict(scoped_resolution.config or {})
     cfg = {**base_cfg, **{k: v for k, v in scoped_cfg.items() if v is not None}}
+    from agent.services.task_scoped.trio_models import TrioDenied, resolve_trio, restricted_trio_context
+
+    try:
+        trio = resolve_trio(task, cfg, research=getattr(request_data, "research_context", None))
+    except TrioDenied as exc:
+        from agent.services.task_scoped_execution_service import TaskScopedRouteResponse
+
+        return TaskScopedRouteResponse(
+            status="denied", message=str(exc), data={"reason_code": str(exc), "task_id": tid}, code=409
+        )
+
     base_prompt = request_data.prompt or task.get("description") or task.get("prompt") or f"Bearbeite Task {tid}"
     source_catalog = service._build_source_catalog_from_execution_context(
         tid=tid,
         task=task,
-        llm_scope="local_only",
+        llm_scope="external_cloud_allowed" if trio else "local_only",
     )
     if not isinstance(source_catalog, dict):
         existing_source_catalog = dict((task.get("verification_status") or {}).get("source_catalog") or {})
@@ -352,7 +363,18 @@ def _run_propose_step_admitted(
         if handler_response is not None:
             return handler_response
         return _handler_only_unavailable(task=task, task_kind=task_kind, phase="propose")
-    if task_kind == "research" and not str(getattr(request_data, "strategy_mode", "") or "").strip():
+    if trio is not None:
+        if restricted_trio_context(source_catalog, research_context_summary, run_evidence_context):
+            from agent.services.task_scoped_execution_service import TaskScopedRouteResponse
+
+            reason = "trio_external_model_prohibited"
+            return TaskScopedRouteResponse(
+                status="denied", message=reason, data={"reason_code": reason, "task_id": tid}, code=409
+            )
+        cli_runner = trio
+    if trio is not None or (
+        task_kind == "research" and not str(getattr(request_data, "strategy_mode", "") or "").strip()
+    ):
         return propose_single_task_step(
             tid=tid,
             task=task,

@@ -83,7 +83,9 @@ def propose_single_task_step(
     )
     _prepare_prompt(run, request_data=request_data, tool_definitions_resolver=tool_definitions_resolver)
     cli_kwargs = _invoke_primary_cli(run)
-    if run.backend_used == "ananta-worker" and run.rc != 0:
+    from agent.services.task_scoped.trio_models import TrioModel
+
+    if (run.backend_used == "ananta-worker" or isinstance(run.cli_runner, TrioModel)) and run.rc != 0:
         # A bounded workspace-loop failure must not be repaired into a new
         # command that hides a blocked mutation or skipped file creation.
         detail = str(run.raw_res or run.cli_err or "")
@@ -126,7 +128,10 @@ def _start_propose_run(
     coalesce_cli_output: Callable,
     deps: ProposeCollaborators,
 ) -> ProposeRun:
-    task_kind = normalize_task_kind(None, base_prompt)
+    from agent.services.task_scoped.trio_models import TrioModel
+
+    trio = cli_runner if isinstance(cli_runner, TrioModel) else None
+    task_kind = trio.kind if trio else normalize_task_kind(None, base_prompt)
     required_capabilities = derive_required_capabilities(task, task_kind)
     research_specialization = derive_research_specialization(task, task_kind, required_capabilities)
     effective_backend, routing_reason = _resolve_effective_backend(cfg, task_kind, required_capabilities)
@@ -136,6 +141,10 @@ def _start_propose_run(
         agent_cfg=cfg,
         requested_model=getattr(request_data, "model", None),
     )
+    if trio:
+        effective_backend = trio.backend
+        routing_reason = "ananta_trio:" + (trio.effort or "flash")
+        proposal_model = trio.model
     policy_version = (
         runtime_routing_config(cfg)["policy_version"]
         if isinstance(cfg, dict)

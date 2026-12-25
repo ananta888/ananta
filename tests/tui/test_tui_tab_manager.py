@@ -257,7 +257,7 @@ def test_seed_template_catalog_loads_all_templates() -> None:
 
     cat = get_seed_template_catalog()
     tpls = cat.get_all_templates()
-    assert len(tpls) == 95
+    assert len(tpls) == 98
     names = {t["name"] for t in tpls}
     # A duplicated name would keep the count right while silently shadowing a
     # template, so the count alone does not prove the catalog loaded whole.
@@ -265,6 +265,7 @@ def test_seed_template_catalog_loads_all_templates() -> None:
     assert "Scrum - Product Owner" in names
     assert "TDD - Refactor Verifier" in names
     assert "Research Evolution - Review Gate Owner" in names
+    assert {"Ananta-Trio - Infinity", "Ananta-Trio - Ananta", "Ananta-Trio - Luna"} <= names
 
 
 def test_seed_template_catalog_expands_appendixes() -> None:
