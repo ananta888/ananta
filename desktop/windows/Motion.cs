@@ -132,7 +132,7 @@ partial class Trio
             center = Value(data, 7, 0, 2, 1);
             lead = Value(data, 8, 60, 320, 160);
             autoSpeak = Value(data,13,0,1,0)==1;
-            liveModel = Value(data, 14, 0, visionKeys.Length, 0);
+            liveModel = Value(data, 14, 0, visionKeys.Length, DefaultLiveModel);
             visionModel = Value(data, 12, 0, 3, 0);
             magic = Value(data, 10, 0, 4, 0);
             autoMagic = Value(data, 11, 0, 1, 0) == 1;
@@ -154,6 +154,8 @@ partial class Trio
         public void CheckPreferences()
         {
             ApplyMotion(new[] { 640, 320, 0, 0, 0 });
+            if (visionKeys[liveModel] != "inkling")
+                throw new Exception("Legacy exploration default");
             if (autoSpeak || magic != 0 || autoMagic || visionModel != 0 || navigator != 0 || mode != 0 || percent != 100 || lead != 160 || center != 1)
                 throw new Exception("Legacy profile");
             ApplyMotion(new[] { 640, 320, 0, 0, 0, 50 + id * 75, id, 0, 120, id + 1, 2, 1, 1, 1 });
@@ -162,8 +164,8 @@ partial class Trio
             ApplyMotion(new[] { 640, 320, 0, 0, 0, 100, 0, 1, 160, 0, 0, 0, 2, 0 });
             if (visionKeys[visionModel] != "qwen4")
                 throw new Exception("Qwen4 profile");
-            ApplyMotion(new[] { 640, 320, 0, 0, 0, 100, 0, 1, 160, 0, 0, 0, 3, 0 });
-            if (visionKeys[visionModel] != "basalt")
+            ApplyMotion(new[] { 640, 320, 0, 0, 0, 100, 0, 1, 160, 0, 0, 0, 3, 0, 0 });
+            if (visionKeys[visionModel] != "basalt" || visionKeys[liveModel] != "qwen")
                 throw new Exception("Basalt profile");
             ResizePet(225);
             if (win.Width != 256.5)

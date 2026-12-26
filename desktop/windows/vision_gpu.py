@@ -15,12 +15,16 @@ from pathlib import Path
 
 PROFILES = ("qwen", "inkling", "qwen4")
 GPU_MIB = {"qwen": 5120, "inkling": 23552, "qwen4": 39168}
+CACHE_MIB = 512
+HYBRID_HEADROOM = 10240
 CPU_CAP = {"inkling": 3584, "qwen4": 4096}
 
 
 def select_mode(profile, headroom, demand_available):
     if headroom >= GPU_MIB[profile]:
         return "vulkan"
+    if profile in CPU_CAP and headroom >= HYBRID_HEADROOM:
+        return "hybrid"
     if profile in CPU_CAP and demand_available and headroom >= CPU_CAP[profile] + 1792:
         return "cpu"
     return "memory"
@@ -123,6 +127,7 @@ def windows(profile):
     if mode == "memory":
         return print(mode, flush=True)
     cpu = mode == "cpu"
+    hybrid = mode == "hybrid"
     key = secrets.token_hex(32)
     port = 9947 + PROFILES.index(profile)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -153,7 +158,7 @@ def windows(profile):
         "--decision-media-cache",
         "0",
         "-c",
-        "2048" if cpu else "8192",
+        "2048" if cpu or hybrid else "8192",
         "-t",
         "4",
         "-ngl",
@@ -164,7 +169,24 @@ def windows(profile):
         "--offline",
         "--no-warmup",
     ]
-    args.extend(["--parallel", "1", "-b", "256", "-ub", "128"])
+    small = hybrid and profile == "inkling"
+    args.extend(["--parallel", "1", "-b", "64" if small else "256", "-ub", "16" if small else "128"])
+    if hybrid:
+        args.extend(
+            [
+                "--cpu-moe",
+                "--moe-cache-mib",
+                str(CACHE_MIB),
+                "--moe-cache-cpu-share",
+                "0",
+                "--no-repack",
+                "--load-mode",
+                "mmap",
+                "--lazy-mode",
+                "on",
+                "--no-mmproj-offload",
+            ]
+        )
     if cpu:
         args.extend(["--no-repack", "--load-mode", "mmap", "--lazy-mode", "on", "--no-mmproj-offload"])
     with subprocess.Popen(
@@ -176,7 +198,7 @@ def windows(profile):
         creationflags=subprocess.CREATE_NO_WINDOW,
     ) as child:
         try:
-            supervise(child, reserve, CPU_CAP[profile] if cpu else 0)
+            supervise(child, reserve, CPU_CAP[profile] if cpu else 4096 if hybrid else 0)
             for _ in range(240):
                 if child.poll() is not None:
                     return
@@ -222,7 +244,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/health" or self.server.worker.poll() is not None:
             return self.send(503)
-        self.send(200, json.dumps({"status": "ok", "gpu": self.server.profile, "mode": self.server.mode}).encode())
+        hybrid = self.server.mode == "hybrid"
+        self.send(
+            200,
+            json.dumps(
+                {
+                    "status": "ok",
+                    "gpu": self.server.profile,
+                    "mode": "vulkan" if hybrid else self.server.mode,
+                    "expert_cache_mib": CACHE_MIB if hybrid else 0,
+                }
+            ).encode(),
+        )
 
     def do_POST(self):
         if self.path not in ("/v1/decision", "/v1/trio/picture") or not hmac.compare_digest(
@@ -243,8 +276,8 @@ class Handler(BaseHTTPRequestHandler):
                 request = json.loads(body)
                 if request["profile"] != self.server.profile:
                     return self.send(409)
-                payload = chat_payload(request["payload"])
-                if self.server.mode == "cpu":
+                payload = chat_payload(request["payload"], profile=self.server.profile)
+                if self.server.mode in ("cpu", "hybrid"):
                     payload["max_tokens"] = min(64, payload["max_tokens"])
                 body = json.dumps(payload).encode()
                 prefix = b"picture "
@@ -278,19 +311,21 @@ def relay(profile):
         # Windows releases the former worker's mappings asynchronously.
         for attempt in range(7):
             reserve, budget = resources()
-            if select_mode(profile, budget, True) != "memory" or attempt == 6:
+            # A recently unloaded model can still occupy several GiB. Give
+            # Vulkan a chance before committing to a CPU-only worker.
+            if select_mode(profile, budget, True) in ("hybrid", "vulkan") or attempt == 6:
                 break
             time.sleep(0.65)
         command = [python, "-I", script, profile, str(reserve), str(budget)]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
             mode = p.stdout.readline().strip().decode()
-            if mode not in ("vulkan", "cpu"):
+            if mode not in ("vulkan", "cpu", "hybrid"):
                 sys.exit({"memory": 42, "missing": 43}.get(mode, 44))
             server.mode = mode
             server.worker = p
             server.timeout = 2
             server.last_used = time.monotonic()
-            idle = 120 if mode == "cpu" else 300
+            idle = 120 if mode != "vulkan" else 300
             try:
                 while p.poll() is None and time.monotonic() - server.last_used < idle:
                     server.handle_request()

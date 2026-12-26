@@ -218,9 +218,7 @@ partial class Trio
                 var reply = await Task.Run(() => Call("picture", id, body, null, info));
                 if (String.IsNullOrWhiteSpace(reply))
                     throw new IOException();
-                object mode;
-                info.TryGetValue("mode", out mode);
-                string device = Convert.ToString(mode) == "cpu" ? "CPU" : Convert.ToString(mode) == "basalt" ? "RTX" : "Radeon";
+                string device = DeviceName(info);
                 var title = "[Bild lokal · " + visionNames[profile] + " · " + device + "]";
                 var question = title + (message.Length == 0 ? "" : "\n" + message);
                 Remember(question, question, reply, message);

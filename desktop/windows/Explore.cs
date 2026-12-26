@@ -269,7 +269,8 @@ partial class Trio
         DateTime nextLive;
         string liveResult;
         ComboBox liveSwitch;
-        int liveModel;
+        const int DefaultLiveModel = 1; // Inkling 2 Mini
+        int liveModel = DefaultLiveModel;
         bool liveEnabled { get { return liveModel >= 0 && liveModel < visionKeys.Length; } }
         public string LiveNotice()
         {
@@ -325,7 +326,8 @@ partial class Trio
         }
         public async Task<int> TestLive()
         {
-            liveModel = navigator = 0;
+            liveModel = DefaultLiveModel;
+            navigator = 0;
             ResetExplore();
             if (CanObserve(DateTime.UtcNow)) return 21;
             exploring = true;
@@ -350,7 +352,7 @@ partial class Trio
                 if (CanObserve(nextLive.AddMilliseconds(-1))) return 27;
                 liveModel = visionKeys.Length;
                 if (CanObserve(DateTime.UtcNow.AddMinutes(1))) return 26;
-                liveModel = 0;
+                liveModel = DefaultLiveModel;
                 navigator = 5;
                 if (CanObserve(DateTime.UtcNow.AddMinutes(1))) return 25;
                 return 0;
@@ -408,9 +410,10 @@ partial class Trio
             config.Children.Add(exploreInfo);
             config.Children.Add(Label("Vision Decision bei der Erkundung · " + names[id]));
             var options = new List<string>(visionNames) { "Aus · nur Kanten erkennen" };
+            options[DefaultLiveModel] += " (Standard)";
             liveSwitch = new ComboBox { ItemsSource = options, SelectedIndex = liveModel, Margin = new Thickness(5) };
             config.Children.Add(liveSwitch);
-            config.Children.Add(Label("Qwen3-VL frühestens alle 5 s, andere Modelle alle 20 s. Nur lokale Bildtypen. Bei „Nur lokale Regeln“ bleibt Vision aus. Vor dem Start speichern."));
+            config.Children.Add(Label("Inkling 2 Mini, Qwen4 und Basalt frühestens alle 20 s, Qwen3-VL alle 5 s. Nur lokale Bildtypen. Bei „Nur lokale Regeln“ bleibt Vision aus. Vor dem Start speichern."));
             NavigatorPanel(config);
             footprints = new Footprints(this);
             mapPanel = new Expander { Header = "Meine Karte · hell besucht, dunkel Kante, violett Bildtyp", Content = footprints,

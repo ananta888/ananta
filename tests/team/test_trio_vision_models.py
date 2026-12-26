@@ -5,15 +5,17 @@ import pytest
 from PIL import Image
 
 from desktop.companion.core import handle
-from desktop.windows.vision_gpu import CPU_CAP, GPU_MIB, model_files, select_mode
+from desktop.windows.vision_gpu import CPU_CAP, GPU_MIB, HYBRID_HEADROOM, model_files, select_mode
 
 
 @pytest.mark.parametrize("profile", ["inkling", "qwen4"])
 def test_reserve_and_demand_runner(profile):
     assert select_mode(profile, GPU_MIB[profile], False) == "vulkan"
-    assert select_mode(profile, GPU_MIB[profile] - 1, True) == "cpu"
+    assert select_mode(profile, GPU_MIB[profile] - 1, True) == "hybrid"
+    assert select_mode(profile, HYBRID_HEADROOM, False) == "hybrid"
+    assert select_mode(profile, HYBRID_HEADROOM - 1, True) == "cpu"
     assert select_mode(profile, CPU_CAP[profile], True) == "memory"
-    assert select_mode(profile, GPU_MIB[profile] - 1, False) == "memory"
+    assert select_mode(profile, HYBRID_HEADROOM - 1, False) == "memory"
 
 
 def test_default_and_files(tmp_path):

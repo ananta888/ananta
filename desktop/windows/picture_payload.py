@@ -5,7 +5,7 @@ import base64
 PREFIX = "data:image/png;base64,"
 
 
-def chat_payload(payload, basalt=False):
+def chat_payload(payload, basalt=False, *, profile=None):
     turns = payload["messages"]
     if not 2 <= len(turns) <= 6 or turns[0]["role"] != "system" or turns[-1]["role"] != "user":
         raise ValueError()
@@ -39,4 +39,11 @@ def chat_payload(payload, basalt=False):
         if basalt
         else {"cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}}
     )
+    if profile == "inkling" and not basalt:
+        # Inkling's embedded template uses reasoning_effort, defaulting to high.
+        # With the CPU token cap this could exhaust the budget before the answer.
+        options["chat_template_kwargs"] = {"reasoning_effort": "none"}
+        # Continue a visible answer block instead of sampling another thought block.
+        clean.append({"role": "assistant", "content": "Antwort: "})
+        options.update(continue_final_message=True, add_generation_prompt=False)
     return dict(messages=clean, temperature=0.1, stream=False, max_tokens=limit, **options)

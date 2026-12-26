@@ -93,6 +93,8 @@ def call():
                 if state.get("gpu") != gpu or state.get("mode") not in ("cpu", "vulkan"):
                     return {"error": "vision_start"}
                 runtime = {"model": gpu, "mode": state["mode"]}
+                if state.get("expert_cache_mib"):
+                    runtime["expert_cache_mib"] = state["expert_cache_mib"]
                 res = send()
         else:
             res = send()

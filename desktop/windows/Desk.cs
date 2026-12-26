@@ -172,7 +172,7 @@ partial class Trio
             }
             var result = Json().Deserialize<Dictionary<string, object>>(output.Result);
             if ((op == "vision" || op == "picture") && diagnostics != null && result != null)
-                foreach (var key in new[] { "mode", "error" })
+                foreach (var key in new[] { "mode", "error", "expert_cache_mib" })
                     if (result.ContainsKey(key))
                         diagnostics[key] = result[key];
             if (op == "picture" && (result == null || !result.ContainsKey("picture") || !true.Equals(result["picture"])))
@@ -280,6 +280,15 @@ partial class Trio
         string visionStatus = "";
         static readonly string[] visionKeys = { "qwen", "inkling", "qwen4", "basalt" };
         static readonly string[] visionNames = { "Qwen3-VL 2B", "Inkling 2 Mini", "Qwen4 35B · llama.cpp", "Qwen4 35B · Basalt (RTX)" };
+        static string DeviceName(Dictionary<string, object> info)
+        {
+            object mode;
+            info.TryGetValue("mode", out mode);
+            if (Convert.ToString(mode) == "cpu") return "CPU";
+            if (Convert.ToString(mode) == "basalt") return "RTX";
+            if (Convert.ToString(mode) != "vulkan") return "lokal";
+            return info.ContainsKey("expert_cache_mib") ? "Radeon + RAM · Experten-Cache" : "Radeon";
+        }
         async Task<string> ClassifyImage(string image, Action<string> report = null, int profile = -1)
         {
             if (report == null) report = s => visionStatus = s;
@@ -290,9 +299,7 @@ partial class Trio
             try
             {
                 string value = await Task.Run(() => Call("vision", id, new { image = image, gpu = gpu }, null, info));
-                object mode;
-                if (info.TryGetValue("mode", out mode))
-                    report(visionNames[index] + (Convert.ToString(mode) == "basalt" ? "" : Convert.ToString(mode) == "cpu" ? " · CPU" : " · Radeon"));
+                report(visionNames[index] + " · " + DeviceName(info));
                 return value;
             }
             catch

@@ -49,8 +49,14 @@ def test_pixels_without_ocr_and_follow_up(send, crop, monkeypatch, profile):
         assert url == "http://127.0.0.1:8096/v1/trio/picture"
         data = json.loads(body)
         assert data["profile"] == profile
-        clean = chat_payload(data["payload"])
-        image, text = clean["messages"][-1]["content"]
+        clean = chat_payload(data["payload"], profile=profile)
+        assert clean["chat_template_kwargs"] == (
+            {"reasoning_effort": "none"} if profile == "inkling" else {"enable_thinking": False}
+        )
+        if profile == "inkling":
+            assert clean["continue_final_message"] and not clean["add_generation_prompt"]
+            assert clean["messages"][-1]["role"] == "assistant"
+        image, text = clean["messages"][-2 if profile == "inkling" else -1]["content"]
         with Image.open(io.BytesIO(base64.b64decode(image["image_url"]["url"].split(",")[1]))) as im:
             assert im.getpixel((1, 1)) == (0, 0, 255)
         calls.append(text["text"])
