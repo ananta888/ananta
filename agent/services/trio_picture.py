@@ -7,7 +7,7 @@ import json
 from agent.services.vision_decision_provider import HttpClientTransport, prepare_image
 
 LOCAL_URL = "http://127.0.0.1:8096"
-PROFILES = ("qwen", "inkling", "qwen4", "basalt")
+PROFILES = ("qwen", "inkling", "qwen4", "basalt", "nanbeige")
 PREFIX = "data:image/png;base64,"
 
 

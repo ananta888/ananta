@@ -278,8 +278,8 @@ partial class Trio
         int visionModel;
         ComboBox visionPicker;
         string visionStatus = "";
-        static readonly string[] visionKeys = { "qwen", "inkling", "qwen4", "basalt" };
-        static readonly string[] visionNames = { "Qwen3-VL 2B", "Inkling 2 Mini", "Qwen4 35B · llama.cpp", "Qwen4 35B · Basalt (RTX)" };
+        static readonly string[] visionKeys = { "qwen", "inkling", "qwen4", "basalt", "nanbeige" };
+        static readonly string[] visionNames = { "Qwen3-VL 2B", "Inkling 2 Mini", "Qwen4 35B · llama.cpp", "Qwen4 35B · Basalt (RTX)", "Nanbeige 4.3 3B · Q8 + F32 (Vorschau)" };
         static string DeviceName(Dictionary<string, object> info)
         {
             object mode;

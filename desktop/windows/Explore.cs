@@ -301,7 +301,7 @@ partial class Trio
             string device = visionNames[model];
             liveBusy = true;
             liveResult = device + " · prüft …";
-            nextLive = DateTime.UtcNow.AddSeconds(model == 0 ? 5 : 20);
+            nextLive = DateTime.UtcNow.AddSeconds(model == 0 || visionKeys[model] == "nanbeige" ? 5 : 20);
             try
             {
                 string kind = await ClassifyImage(png, s => device = s, model);
@@ -324,9 +324,10 @@ partial class Trio
                 if (!closing) UpdateExploreInfo();
             }
         }
-        public async Task<int> TestLive()
+        public async Task<int> TestLive(string profile)
         {
-            liveModel = DefaultLiveModel;
+            liveModel = profile == null ? DefaultLiveModel : Array.IndexOf(visionKeys, profile);
+            if (!liveEnabled) return 28;
             navigator = 0;
             ResetExplore();
             if (CanObserve(DateTime.UtcNow)) return 21;
@@ -413,7 +414,7 @@ partial class Trio
             options[DefaultLiveModel] += " (Standard)";
             liveSwitch = new ComboBox { ItemsSource = options, SelectedIndex = liveModel, Margin = new Thickness(5) };
             config.Children.Add(liveSwitch);
-            config.Children.Add(Label("Inkling 2 Mini, Qwen4 und Basalt frühestens alle 20 s, Qwen3-VL alle 5 s. Nur lokale Bildtypen. Bei „Nur lokale Regeln“ bleibt Vision aus. Vor dem Start speichern."));
+            config.Children.Add(Label("Inkling 2 Mini, Qwen4 und Basalt frühestens alle 20 s, Qwen3-VL und Nanbeige alle 5 s. Nur lokale Bildtypen. Bei „Nur lokale Regeln“ bleibt Vision aus. Vor dem Start speichern."));
             NavigatorPanel(config);
             footprints = new Footprints(this);
             mapPanel = new Expander { Header = "Meine Karte · hell besucht, dunkel Kante, violett Bildtyp", Content = footprints,

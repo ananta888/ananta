@@ -21,6 +21,11 @@ def test_reserve_and_demand_runner(profile):
 def test_default_and_files(tmp_path):
     assert select_mode("qwen", 5120, False) == "vulkan"
     assert select_mode("qwen", 4096, True) == "memory"
+    model, proj = model_files("nanbeige", tmp_path, tmp_path)
+    assert model.name == "Nanbeige4.3-3B-Vision-Q8_0.gguf"
+    assert proj.name == "mmproj-Nanbeige4.3-3B-Vision-F32.gguf"
+    assert select_mode("nanbeige", 8192, False) == "vulkan"
+    assert select_mode("nanbeige", 8191, True) == "memory"
     model, proj = model_files("qwen4", tmp_path, tmp_path)
     assert model.name.endswith("00001-of-00002.gguf")
     assert proj.name == "mmproj-F16.gguf"
@@ -28,7 +33,7 @@ def test_default_and_files(tmp_path):
         model_files("other", tmp_path, tmp_path)
 
 
-@pytest.mark.parametrize("gpu", ["qwen", "inkling", "qwen4"])
+@pytest.mark.parametrize("gpu", ["qwen", "inkling", "qwen4", "nanbeige"])
 def test_firefox_decision_result(gpu):
     data = io.BytesIO()
     Image.new("RGB", (64, 64)).save(data, format="PNG")

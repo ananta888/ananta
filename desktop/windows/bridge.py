@@ -24,7 +24,7 @@ def call():
         path += "/ocr"
     elif req["op"] in ("vision", "picture"):
         gpu = body.get("gpu", "qwen")
-        if gpu not in ("qwen", "inkling", "qwen4", "basalt"):
+        if gpu not in ("qwen", "inkling", "qwen4", "basalt", "nanbeige"):
             raise ValueError()
         if req["op"] == "picture":
             path += "/picture"

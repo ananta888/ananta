@@ -22,7 +22,7 @@ Unter den Bildern lässt sich die Kopplung mit Firefox für eine oder alle Figur
 
 Jede aktive Schlange prüft zeitversetzt höchstens alle 1,2 Sekunden ein Feld von bis zu 240 × 180 Pixeln um sich herum. Die App schätzt Fensterränder anhand von Fenstergeometrie und Kontrastwechseln. Die DSL regelt das Tempo auf freier Fläche, an Kanten und beim Wiederbesuch. Bei manueller Ausschnittwahl pausiert die Erkundung. Die Kantenerkennung läuft lokal ohne OCR, Hub oder Bilddiagnose. Für **Vision Decision bei der Erkundung** verwendet die App denselben kleinen Ausschnitt. Standard ist Inkling 2 Mini je Figur. Eine gespeicherte Wahl einschließlich **Aus** hat Vorrang. Wähle im gemeinsamen Fenster per **Strg + Rechtsklick** die Figur und vor dem Start das Modell oder **Aus**. Klicke **Erkundungsmodelle speichern**. Diese Einstellung gilt nur auf dem Desktop. **Nur lokale Regeln** schaltet auch die laufende Bildklassifikation aus.
 
-Die lokale Vision-Decision-API erhält je Figur frühestens alle 20 Sekunden ein PNG, bei Qwen3-VL frühestens alle fünf Sekunden. Es läuft immer nur eine automatische Bildanfrage gleichzeitig. Die App überspringt weitere Bilder und pausiert die Übertragung bei geöffnetem Trio-Fenster, beim Folgen und während der manuellen Auswahl. Bei Fehlern wartet sie 30 Sekunden. Unterschiedliche llama.cpp-Modelle können beim Wechsel Ladezeiten verursachen. Die Einstellungsseite zeigt die letzte Zuordnung mit Zeit und Modell. Violette Felder auf der Karte markieren erkannte Bildtypen. Die Bilder gelangen weder in den Chat noch in den Diagnoseordner. Die App verwirft die Bilddaten nach der Verarbeitung. Beim Beenden löscht sie die Karte und verwirft nachlaufende Antworten.
+Die lokale Vision-Decision-API erhält je Figur frühestens alle 20 Sekunden ein PNG, bei Qwen3-VL und Nanbeige frühestens alle fünf Sekunden. Es läuft immer nur eine automatische Bildanfrage gleichzeitig. Die App überspringt weitere Bilder und pausiert die Übertragung bei geöffnetem Trio-Fenster, beim Folgen und während der manuellen Auswahl. Bei Fehlern wartet sie 30 Sekunden. Unterschiedliche llama.cpp-Modelle können beim Wechsel Ladezeiten verursachen. Die Einstellungsseite zeigt die letzte Zuordnung mit Zeit und Modell. Violette Felder auf der Karte markieren erkannte Bildtypen. Die Bilder gelangen weder in den Chat noch in den Diagnoseordner. Die App verwirft die Bilddaten nach der Verarbeitung. Beim Beenden löscht sie die Karte und verwirft nachlaufende Antworten.
 
 **Strg + Rechtsklick → Meine Karte** zeigt die besuchten Bereiche der jeweiligen Schlange. Jede merkt sich im Arbeitsspeicher bis zu 512 Rasterfelder mit 96 Pixeln Seitenlänge, Besuchshäufigkeit, Zeitpunkt und Kanten sowie den letzten erkannten Bildtyp. Nach 30 Minuten berücksichtigt sie einen alten Eintrag nicht mehr. **Erkundung beenden und Karte löschen** beendet die Freigabe und leert alle drei Karten.
 
@@ -33,6 +33,19 @@ Unter **Strg + Rechtsklick → Bewegungsempfehlung** wählst du bei beendeter Er
 - **Nur lokale Regeln** deaktiviert Modellanfragen für die Orientierung.
 
 Diese Auswahl lässt das Chatmodell und die Arbeitsaufträge unverändert. **Vision Decision** hat eine eigene Wahl je Figur für manuell gesendete Bilder oder optionales Lesen. Qwen3-VL 2B ist die schnelle Voreinstellung. Inkling 2 Mini und Qwen4 35B A3B benötigen mehr Speicher und Ladezeit. Speichern und dann ein Bild senden. Der Dienst wechselt beim nächsten Bild. Ein belegter Dienst meldet sich zurück, OCR bleibt verfügbar. Die Ergebniszeile zeigt Modell und Ausführungsmodus. Die Auswahl betrifft die Bildtyp-Erkennung über `screen-region-v1`. Angehängte Bilder gehen auch an das gewählte lokale Bildmodell für den Chat. Bewegungsempfehlungen und automatische Bildentscheidungen haben eigene Einstellungen.
+
+### Nanbeige 4.3 3B Vision
+
+Die [Vision-Vorschau von Vortexal2](https://huggingface.co/Vortexal2/Nanbeige4.3-3B-Vision/tree/9ed3fdfa951e30acb1f14b877be411da88737988) ergänzt das Textmodell um einen separat trainierten Bildanschluss. Für genaue Schrift, kleine Bedienelemente und Zahlen ist die Erkennung eingeschränkt. Prüfe Beschriftungen zusätzlich mit OCR.
+
+Lege beide GGUF-Dateien unter `%USERPROFILE%\Projekte\Lokale-KI-Windows\native\models\Nanbeige-4.3` ab. Die Dateien werden separat verteilt. Vergleiche `Get-FileHash` mit diesen SHA-256-Werten.
+
+| Datei | SHA-256 |
+| --- | --- |
+| [Nanbeige4.3-3B-Vision-Q8_0.gguf](https://huggingface.co/Vortexal2/Nanbeige4.3-3B-Vision/resolve/9ed3fdfa951e30acb1f14b877be411da88737988/Nanbeige4.3-3B-Vision-Q8_0.gguf) | `ce7e36fe9782fbe45d960d3dcca0fce46026b7cffdc7c209ddb8b10b75aad097` |
+| [mmproj-Nanbeige4.3-3B-Vision-F32.gguf](https://huggingface.co/Vortexal2/Nanbeige4.3-3B-Vision/resolve/9ed3fdfa951e30acb1f14b877be411da88737988/mmproj-Nanbeige4.3-3B-Vision-F32.gguf) | `f98fd8a55e310c8e2d0f9525701c765691b19d006cb00648647399c1d1db010a` |
+
+Wähle die Figur mit **Strg + Rechtsklick**. Für manuelle Screenshots und Bildchat nutze **Vision Decision · lokales Bildmodell**. Für automatische Blicke nutze **Vision Decision bei der Erkundung**. Speichere die Auswahl. Inkling 2 Mini bleibt der Standard für die Erkundung. Die bisherige Einstellung **Aus** bleibt erhalten. Der Vulkan-Starter prüft vor dem Laden auf mindestens 8 GiB Spielraum oberhalb der Speicherreserve. Für den Integrationstest mit künstlichem Bild und allen drei Rollen verwende `AnantaTrio.exe --test-live nanbeige`.
 
 ### Qwen4 über Basalt (experimentell)
 

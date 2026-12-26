@@ -125,6 +125,12 @@ partial class Trio
             return data != null && data.Length > index && data[index] >= min && data[index] <= max ? data[index]
                                                                                                    : fallback;
         }
+        // The original desktop format reserves ID 4 for "off". Keep it
+        // stable when extending the model list so saved opt-outs stay off.
+        static int LiveStorageId(int index)
+        {
+            return index == visionKeys.Length ? 4 : index >= 4 ? index + 1 : index;
+        }
         void ApplyMotion(int[] data)
         {
             percent = Value(data, 5, 50, 225, 100);
@@ -132,8 +138,9 @@ partial class Trio
             center = Value(data, 7, 0, 2, 1);
             lead = Value(data, 8, 60, 320, 160);
             autoSpeak = Value(data,13,0,1,0)==1;
-            liveModel = Value(data, 14, 0, visionKeys.Length, DefaultLiveModel);
-            visionModel = Value(data, 12, 0, 3, 0);
+            int stored = Value(data, 14, 0, visionKeys.Length, DefaultLiveModel);
+            liveModel = stored == 4 ? visionKeys.Length : stored > 4 ? stored - 1 : stored;
+            visionModel = Value(data, 12, 0, visionKeys.Length - 1, 0);
             magic = Value(data, 10, 0, 4, 0);
             autoMagic = Value(data, 11, 0, 1, 0) == 1;
             navigator = Value(data, 9, 0, routes.Length - 1, 0);
@@ -167,6 +174,16 @@ partial class Trio
             ApplyMotion(new[] { 640, 320, 0, 0, 0, 100, 0, 1, 160, 0, 0, 0, 3, 0, 0 });
             if (visionKeys[visionModel] != "basalt" || visionKeys[liveModel] != "qwen")
                 throw new Exception("Basalt profile");
+            var saved = new int[15];
+            saved[12] = 4;
+            saved[14] = 4;
+            ApplyMotion(saved);
+            if (liveEnabled || LiveStorageId(liveModel) != 4 || visionKeys[visionModel] != "nanbeige")
+                throw new Exception("Saved exploration opt-out");
+            saved[14] = 5;
+            ApplyMotion(saved);
+            if (!liveEnabled || visionKeys[liveModel] != "nanbeige" || LiveStorageId(liveModel) != 5)
+                throw new Exception("Nanbeige exploration");
             ResizePet(225);
             if (win.Width != 256.5)
                 throw new Exception("Large size");

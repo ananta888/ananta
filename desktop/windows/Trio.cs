@@ -428,12 +428,13 @@ partial class Trio
                                                       try
                                                       {
                                                           int code = 0;
-                                                      if (args[0] == "--test-live")
-                                                      {
-                                                          for (int i = 0; i < 3 && code == 0; i++)
-                                                              code = await new Pet(i).TestLive();
-                                                      }
-                                                      else code = await new Pet(0).TestPictureChat();
+                                                          if (args[0] == "--test-live")
+                                                          {
+                                                              string profile = args.Length > 1 ? args[1] : null;
+                                                              for (int i = 0; i < 3 && code == 0; i++)
+                                                                  code = await new Pet(i).TestLive(profile);
+                                                          }
+                                                          else code = await new Pet(0).TestPictureChat();
                                                           closing = true;
                                                           app.Shutdown(code);
                                                       }

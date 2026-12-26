@@ -428,6 +428,7 @@ async function init() {
         inkling: "Inkling 2 Mini",
         qwen4: "Qwen4",
         basalt: "Basalt",
+        nanbeige: "Nanbeige 4.3 3B",
       }[gpu];
       const question = image
         ? ("[Bild lokal · " + model + " · " + device + "] " + message).slice(

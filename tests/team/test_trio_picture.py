@@ -40,7 +40,7 @@ def send(client, monkeypatch):
     return lambda data: client.post("/api/chat/trio/ananta/picture", json=data, headers=auth)
 
 
-@pytest.mark.parametrize("profile", ["qwen", "inkling", "qwen4"])
+@pytest.mark.parametrize("profile", ["qwen", "inkling", "qwen4", "nanbeige"])
 def test_pixels_without_ocr_and_follow_up(send, crop, monkeypatch, profile):
     crop["gpu"] = profile
     calls = []
@@ -53,6 +53,10 @@ def test_pixels_without_ocr_and_follow_up(send, crop, monkeypatch, profile):
         assert clean["chat_template_kwargs"] == (
             {"reasoning_effort": "none"} if profile == "inkling" else {"enable_thinking": False}
         )
+        if profile == "nanbeige":
+            assert (clean["temperature"], clean["top_p"], clean["top_k"]) == (0.6, 0.95, 20)
+        else:
+            assert clean["temperature"] == 0.1
         if profile == "inkling":
             assert clean["continue_final_message"] and not clean["add_generation_prompt"]
             assert clean["messages"][-1]["role"] == "assistant"

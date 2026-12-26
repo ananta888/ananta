@@ -46,4 +46,8 @@ def chat_payload(payload, basalt=False, *, profile=None):
         # Continue a visible answer block instead of sampling another thought block.
         clean.append({"role": "assistant", "content": "Antwort: "})
         options.update(continue_final_message=True, add_generation_prompt=False)
-    return dict(messages=clean, temperature=0.1, stream=False, max_tokens=limit, **options)
+    if profile == "nanbeige" and not basalt:
+        options.update(top_p=0.95, top_k=20, temperature=0.6)
+    else:
+        options["temperature"] = 0.1
+    return dict(messages=clean, stream=False, max_tokens=limit, **options)

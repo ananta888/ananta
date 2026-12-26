@@ -2,6 +2,10 @@
 
 Im Repository-Stamm erstellt `python3 desktop/firefox/package.py /pfad/zur/ausgabe` ein Paket mit den vorhandenen Animationen, der Erweiterung und den Python-Modulen für die lokale Anbindung. Als Ziel ein separates Verzeichnis außerhalb des Checkouts wählen.
 
+## Nanbeige ab 0.9
+
+Unter **Einstellungen → Bildmodell** kannst du je Figur **Nanbeige 4.3 3B · Q8 + F32 (Vorschau)** auswählen. Die Auswahl für manuelle Bilder wird bei gekoppelten Figuren mit Windows geteilt. Die laufende Erkundung hat am Desktop eine eigene Auswahl. Aktualisiere die Erweiterung, den Native Host, die Windows-App, die WSL-Brücke und den Hub zusammen. [Installation der beiden Modelldateien](../windows/README.md#nanbeige-43-3b-vision).
+
 ## Basalt ab 0.6
 
 **Qwen4 35B · Basalt (RTX)** verwendet unter Windows eine [betreute Dockweave-Sitzung](../windows/README.md#qwen4-über-basalt-experimentell). Die Auswahl ist pro Figur gespeichert. Ohne Sitzung bleibt die Bildklassifikation aus. Das Aktivieren von Vision beim Lesen ändert keine Bildschirmfreigabe.

@@ -115,7 +115,7 @@ partial class Trio
         int[] committed;
         List<object> visibleHistory = new List<object>();
         static readonly int[] minimum = { 100, 40, 0, 0, 0, 50, 0, 0, 60, 0, 0, 0, 0, 0 };
-        static readonly int[] maximum = { 1600, 1000, 2, 2, 1, 225, 4, 2, 320, 5, 4, 1, 3, 1 };
+        static readonly int[] maximum = { 1600, 1000, 2, 2, 1, 225, 4, 2, 320, 5, 4, 1, 4, 1 };
 
         static void SetLinks(int who, bool enabled)
         {
@@ -193,7 +193,7 @@ partial class Trio
             // The final setting is desktop-only. Keep the 14-field browser protocol stable.
             var stored = new int[values.Length + 1];
             values.CopyTo(stored, 0);
-            stored[values.Length] = liveModel;
+            stored[values.Length] = LiveStorageId(liveModel);
             File.WriteAllText(Config, Json().Serialize(stored));
             committed = values;
         }

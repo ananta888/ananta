@@ -13,8 +13,8 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-PROFILES = ("qwen", "inkling", "qwen4")
-GPU_MIB = {"qwen": 5120, "inkling": 23552, "qwen4": 39168}
+PROFILES = ("qwen", "inkling", "qwen4", "nanbeige")
+GPU_MIB = {"qwen": 5120, "inkling": 23552, "qwen4": 39168, "nanbeige": 8192}
 CACHE_MIB = 512
 HYBRID_HEADROOM = 10240
 CPU_CAP = {"inkling": 3584, "qwen4": 4096}
@@ -31,6 +31,9 @@ def select_mode(profile, headroom, demand_available):
 
 
 def model_files(profile, root, models):
+    if profile == "nanbeige":
+        folder = models / "Nanbeige-4.3"
+        return folder / "Nanbeige4.3-3B-Vision-Q8_0.gguf", folder / "mmproj-Nanbeige4.3-3B-Vision-F32.gguf"
     if profile == "inkling":
         folder = models / "Inkling-2"
         return folder / "Inkling-2-Mini-IQ4_NL.gguf", folder / "mmproj-Inkling-2-Mini-Q8_0.gguf"
@@ -116,6 +119,8 @@ def windows(profile):
     models = Path.home() / "Projekte/Lokale-KI-Windows/native/models"
     model, proj = model_files(profile, root, models)
     if not (model.is_file() and proj.is_file()):
+        return print("missing", flush=True)
+    if profile == "nanbeige" and (model.stat().st_size != 4434786912 or proj.stat().st_size != 1684098816):
         return print("missing", flush=True)
     if profile == "qwen4":
         second = model.with_name(model.name.replace("00001-of", "00002-of"))
