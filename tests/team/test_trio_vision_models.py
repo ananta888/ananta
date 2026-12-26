@@ -5,7 +5,16 @@ import pytest
 from PIL import Image
 
 from desktop.companion.core import handle
-from desktop.windows.vision_gpu import CPU_CAP, GPU_MIB, HYBRID_HEADROOM, model_files, select_mode
+from desktop.windows.vision_gpu import (
+    CPU_CAP,
+    GPU_MIB,
+    HYBRID_HEADROOM,
+    cache_budget_mib,
+    model_files,
+    read_metrics,
+    select_mode,
+    working_set_mib,
+)
 
 
 @pytest.mark.parametrize("profile", ["inkling", "qwen4"])
@@ -57,3 +66,42 @@ def test_firefox_decision_result(gpu):
     assert calls == ["ocr"]
     with pytest.raises(ValueError):
         handle(dict(request, gpu="unknown"), hub, None)
+
+
+@pytest.mark.parametrize("profile", ["qwen4", "inkling"])
+def test_hybrid_budget_tracks_memory_without_consuming_the_reserve(profile):
+    assert cache_budget_mib(profile, HYBRID_HEADROOM - 1) == 0
+    assert cache_budget_mib(profile, HYBRID_HEADROOM) == 512
+    assert cache_budget_mib(profile, HYBRID_HEADROOM + 4096) == 2560
+    assert cache_budget_mib(profile, GPU_MIB[profile] - 1) == 4096
+    assert cache_budget_mib(profile, GPU_MIB[profile]) == 0
+    assert cache_budget_mib("qwen", 15000) == 0
+    for extra in range(0, 10000, 127):
+        value = cache_budget_mib(profile, HYBRID_HEADROOM + extra)
+        assert 512 <= value <= min(4096, 512 + extra // 2)
+        assert value % 256 == 0
+
+
+def test_runtime_only_exposes_numeric_metrics_and_encoder():
+    metrics = {}
+    read_metrics(
+        io.BytesIO(
+            b"secret prompt\nTRIO_STATS nonsense\nTRIO_PREFETCH active\n"
+            b"I mtmd_backends: using Vulkan0 backend\nTRIO_STATS 100 48 9 6\n"
+            b"TRIO_STATS 4 2 3 invalid\n"
+        ),
+        metrics,
+    )
+    assert metrics == dict(hits=100, misses=48, prefetched=9, predicted_hits=6, prefetch=True, image_encoder="vulkan")
+    read_metrics(io.BytesIO(b"mtmd_backends: using CPU backend\n"), metrics)
+    assert metrics["image_encoder"] == "cpu"
+
+
+def test_working_set_reserves_transient_headroom():
+    assert working_set_mib("cpu", "inkling", 0) == 3584
+    assert working_set_mib("vulkan", "qwen", 0) == 0
+    for extra in range(0, 10000, 127):
+        cache = cache_budget_mib("inkling", HYBRID_HEADROOM + extra)
+        cap = working_set_mib("hybrid", "inkling", cache)
+        assert cap >= 4096
+        assert cap - 4096 + cache - 512 <= extra * 3 / 4

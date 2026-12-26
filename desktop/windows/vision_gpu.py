@@ -15,7 +15,8 @@ from pathlib import Path
 
 PROFILES = ("qwen", "inkling", "qwen4", "nanbeige")
 GPU_MIB = {"qwen": 5120, "inkling": 23552, "qwen4": 39168, "nanbeige": 8192}
-CACHE_MIB = 512
+MIN_CACHE_MIB = 512
+MAX_CACHE_MIB = 4096
 HYBRID_HEADROOM = 10240
 CPU_CAP = {"inkling": 3584, "qwen4": 4096}
 
@@ -28,6 +29,39 @@ def select_mode(profile, headroom, demand_available):
     if profile in CPU_CAP and demand_available and headroom >= CPU_CAP[profile] + 1792:
         return "cpu"
     return "memory"
+
+
+def cache_budget_mib(profile, headroom):
+    """Size the bank at model load. Leave half the extra space for transient allocations."""
+    if profile not in CPU_CAP or not HYBRID_HEADROOM <= headroom < GPU_MIB[profile]:
+        return 0
+    return min(MAX_CACHE_MIB, MIN_CACHE_MIB + (headroom - HYBRID_HEADROOM) // 512 * 256)
+
+
+def working_set_mib(mode, profile, cache):
+    if mode == "cpu":
+        return CPU_CAP[profile]
+    if mode == "hybrid":
+        # Mapped expert pages share memory with Vulkan on the 780M.
+        # Use at most a quarter of the surplus for the host working set.
+        return 4096 + (cache - MIN_CACHE_MIB) // 2
+    return 0
+
+
+def read_metrics(stream, metrics):
+    # Discard server output, including prompts. Only report numeric cache
+    # counters and the encoder backend actually announced by mtmd.
+    for raw in stream:
+        if b"mtmd_backends: using Vulkan" in raw:
+            metrics["image_encoder"] = "vulkan"
+        elif b"mtmd_backends: using CPU backend" in raw:
+            metrics["image_encoder"] = "cpu"
+        elif raw.startswith(b"TRIO_PREFETCH active"):
+            metrics["prefetch"] = True
+        elif raw.startswith(b"TRIO_STATS "):
+            parts = raw.split()[1:]
+            if len(parts) == 4 and all(x.isdigit() and len(x) <= 20 for x in parts):
+                metrics.update(zip(("hits", "misses", "prefetched", "predicted_hits"), map(int, parts)))
 
 
 def model_files(profile, root, models):
@@ -128,11 +162,17 @@ def windows(profile):
             return print("missing", flush=True)
     reserve, budget = map(int, sys.argv[2:])
     demand = root / "demand/llama-server.exe"
-    mode = select_mode(profile, min(budget, available() - reserve), demand.is_file())
+    headroom = min(budget, available() - reserve)
+    mode = select_mode(profile, headroom, demand.is_file())
     if mode == "memory":
         return print(mode, flush=True)
     cpu = mode == "cpu"
     hybrid = mode == "hybrid"
+    adaptive = root / "adaptive/llama-server.exe"
+    runner = adaptive if hybrid and adaptive.is_file() else root / "build/bin/llama-server.exe"
+    cache = cache_budget_mib(profile, headroom)
+    cap = working_set_mib(mode, profile, cache)
+    metrics = dict(expert_cache_mib=cache, working_set_mib=cap, image_encoder="unknown", prefetch=False)
     key = secrets.token_hex(32)
     port = 9947 + PROFILES.index(profile)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -147,7 +187,7 @@ def windows(profile):
             return result.read()
 
     args = [
-        str(demand if cpu else root / "build/bin/llama-server.exe"),
+        str(demand if cpu else runner),
         "--host",
         "127.0.0.1",
         "--port",
@@ -181,7 +221,7 @@ def windows(profile):
             [
                 "--cpu-moe",
                 "--moe-cache-mib",
-                str(CACHE_MIB),
+                str(cache),
                 "--moe-cache-cpu-share",
                 "0",
                 "--no-repack",
@@ -189,21 +229,23 @@ def windows(profile):
                 "mmap",
                 "--lazy-mode",
                 "on",
-                "--no-mmproj-offload",
+                "--mmproj-offload",
             ]
         )
     if cpu:
         args.extend(["--no-repack", "--load-mode", "mmap", "--lazy-mode", "on", "--no-mmproj-offload"])
+    args.extend(["-lv", "4"])
     with subprocess.Popen(
         args,
         env=dict(os.environ, LLAMA_API_KEY=key),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
         creationflags=subprocess.CREATE_NO_WINDOW,
     ) as child:
         try:
-            supervise(child, reserve, CPU_CAP[profile] if cpu else 4096 if hybrid else 0)
+            supervise(child, reserve, cap)
+            threading.Thread(target=read_metrics, args=(child.stderr, metrics), daemon=True).start()
             for _ in range(240):
                 if child.poll() is not None:
                     return
@@ -217,13 +259,13 @@ def windows(profile):
                     time.sleep(0.25)
             else:
                 return
-            print(mode, flush=True)
+            print(mode, json.dumps(metrics.copy()), flush=True)
             for request in sys.stdin.buffer:
                 try:
                     prefix, encoded = request.split(b" ", 1)
                     route = "v1/chat/completions" if prefix == b"picture" else "v1/decision"
                     data = fetch(route, base64.b64decode(encoded))
-                    print(base64.b64encode(data).decode(), flush=True)
+                    print(base64.b64encode(data).decode(), json.dumps(metrics.copy()), flush=True)
                 except OSError:
                     print("error", flush=True)
         finally:
@@ -257,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
                     "status": "ok",
                     "gpu": self.server.profile,
                     "mode": "vulkan" if hybrid else self.server.mode,
-                    "expert_cache_mib": CACHE_MIB if hybrid else 0,
+                    **self.server.metrics,
                 }
             ).encode(),
         )
@@ -291,7 +333,9 @@ class Handler(BaseHTTPRequestHandler):
         p = self.server.worker
         p.stdin.write(prefix + base64.b64encode(body) + b"\n")
         p.stdin.flush()
-        result = p.stdout.readline().strip()
+        result, _, counters = p.stdout.readline().strip().partition(b" ")
+        if counters:
+            self.server.metrics = json.loads(counters)
         if not result or result == b"error":
             return self.send(503)
         self.server.last_used = time.monotonic()
@@ -323,7 +367,8 @@ def relay(profile):
             time.sleep(0.65)
         command = [python, "-I", script, profile, str(reserve), str(budget)]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
-            mode = p.stdout.readline().strip().decode()
+            mode, _, counters = p.stdout.readline().strip().decode().partition(" ")
+            server.metrics = json.loads(counters) if counters else {}
             if mode not in ("vulkan", "cpu", "hybrid"):
                 sys.exit({"memory": 42, "missing": 43}.get(mode, 44))
             server.mode = mode
