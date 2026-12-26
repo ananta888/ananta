@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -17,10 +18,14 @@ partial class Trio
     {
         if (!exploring)
         {
+            string models = "";
+            foreach (var pet in pets) models += pet.LiveNotice();
             var answer = MessageBox.Show(
                 "Dürfen alle drei Schlangen auf allen Monitoren ihre direkte Umgebung erkunden?\n\nJe Figur " +
                     "höchstens 240 × 180 Pixel pro Blick, etwa einmal pro Sekunde. " + RouteNotice() +
-                    "Nur besuchte Felder und Kanten bleiben im Arbeitsspeicher. Keine Bilder im " +
+                    (models == "" ? "" : "\nLokale Vision Decision erhält regelmäßig diese kleinen Ausschnitte von\n" +
+                     models + "Eine laufende Anfrage kann nach dem Stopp noch enden.\n") +
+                    "Nur Felder, Kanten und Bildtypen bleiben im Arbeitsspeicher. Keine Bilder im " +
                     "Diagnoseordner.\n\nZum " +
                     "Beenden erneut auf „Erkundung“ klicken.",
                 "Erkundung für diese Sitzung", MessageBoxButton.YesNo, MessageBoxImage.Question,
@@ -60,6 +65,7 @@ partial class Trio
     sealed class Visit
     {
         public int count;
+        public string surface;
         public BorderHint edges;
         public DateTime seen;
     }
@@ -145,7 +151,7 @@ partial class Trio
     static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("kernel32.dll")]
     static extern uint GetCurrentProcessId();
-    static BorderHint ObservePatch(D.Rectangle view)
+    static BorderHint ObservePatch(D.Rectangle view, bool encode, out string png)
     {
         BorderHint edges = BorderHint.None;
         // Only probe windows under points inside the patch, without names or contents.
@@ -165,6 +171,7 @@ partial class Trio
         {
             using (var g = D.Graphics.FromImage(patch))
                 g.CopyFromScreen(view.Location, D.Point.Empty, view.Size, D.CopyPixelOperation.SourceCopy);
+            png = encode ? Pet.PatchPng(patch) : null;
             return edges | Contrast(patch);
         }
     }
@@ -244,6 +251,8 @@ partial class Trio
                         continue;
                     var color = entry.edges != BorderHint.None ? System.Windows.Media.Brushes.Teal
                                                                : System.Windows.Media.Brushes.MediumAquamarine;
+                    if (entry.surface != null && entry.surface != "ohne Vision-Zuordnung")
+                        color = System.Windows.Media.Brushes.MediumPurple;
                     double sx = left + item.Key.X * unit, sy = top + item.Key.Y * unit;
                     dc.DrawRectangle(color, null, new Rect(sx, sy, Math.Max(1, unit - .5), Math.Max(1, unit - .5)));
                 }
@@ -255,6 +264,103 @@ partial class Trio
             }
         }
         TextBlock exploreInfo;
+        // WPF dispatcher owns the gate. Never queue frames behind another inference.
+        static bool liveBusy;
+        DateTime nextLive;
+        string liveResult;
+        ComboBox liveSwitch;
+        int liveModel;
+        bool liveEnabled { get { return liveModel >= 0 && liveModel < visionKeys.Length; } }
+        public string LiveNotice()
+        {
+            return liveEnabled && navigator != 5 ? names[id] + " · " + visionNames[liveModel] + "\n" : "";
+        }
+        bool CanObserve(DateTime now)
+        {
+            return ExploreNow && liveEnabled && navigator != 5 && !closing && !liveBusy && now >= nextLive &&
+                   !pets.Exists(p => p.working || p.Compact || p.DeskVisible || p.menuOpen);
+        }
+        public static string PatchPng(D.Bitmap patch)
+        {
+            if (patch.Width > LocalWidth || patch.Height > LocalHeight)
+                throw new ArgumentException("Local patch too large");
+            using (var buffer = new System.IO.MemoryStream())
+            {
+                patch.Save(buffer, D.Imaging.ImageFormat.Png);
+                return "data:image/png;base64," + Convert.ToBase64String(buffer.ToArray());
+            }
+        }
+        async void StartLive(string png, Visit cell)
+        {
+            await ObserveLive(png, cell);
+        }
+        async Task ObserveLive(string png, Visit cell)
+        {
+            int ticket = generation, model = liveModel;
+            string device = visionNames[model];
+            liveBusy = true;
+            liveResult = device + " · prüft …";
+            nextLive = DateTime.UtcNow.AddSeconds(model == 0 ? 5 : 20);
+            try
+            {
+                string kind = await ClassifyImage(png, s => device = s, model);
+                if (ticket != generation || !exploring || model != liveModel || closing)
+                    return;
+                cell.surface = Describe(kind);
+                liveResult = DateTime.Now.ToString("HH:mm:ss") + " · " + device + " · " + cell.surface;
+            }
+            catch
+            {
+                if (ticket == generation && exploring && !closing)
+                {
+                    nextLive = DateTime.UtcNow.AddSeconds(30);
+                    liveResult = device + " · neuer Versuch in 30 s";
+                }
+            }
+            finally
+            {
+                liveBusy = false;
+                if (!closing) UpdateExploreInfo();
+            }
+        }
+        public async Task<int> TestLive()
+        {
+            liveModel = navigator = 0;
+            ResetExplore();
+            if (CanObserve(DateTime.UtcNow)) return 21;
+            exploring = true;
+            try
+            {
+                var cell = new Visit();
+                if (!CanObserve(DateTime.UtcNow.AddSeconds(1))) return 22;
+                using (var patch = new D.Bitmap(LocalWidth, LocalHeight))
+                {
+                    using (var g = D.Graphics.FromImage(patch))
+                    {
+                        g.Clear(D.Color.White);
+                        g.DrawString("Save changes?", System.Drawing.SystemFonts.CaptionFont, D.Brushes.Black, 20, 40);
+                        g.DrawRectangle(D.Pens.Black, 20, 85, 65, 26);
+                        g.DrawString("OK", System.Drawing.SystemFonts.CaptionFont, D.Brushes.Black, 30, 90);
+                    }
+                    var task = ObserveLive(PatchPng(patch), cell);
+                    if (CanObserve(DateTime.UtcNow.AddMinutes(1))) return 23;
+                    await task;
+                }
+                if (liveBusy || cell.surface == null) return 24;
+                if (CanObserve(nextLive.AddMilliseconds(-1))) return 27;
+                liveModel = visionKeys.Length;
+                if (CanObserve(DateTime.UtcNow.AddMinutes(1))) return 26;
+                liveModel = 0;
+                navigator = 5;
+                if (CanObserve(DateTime.UtcNow.AddMinutes(1))) return 25;
+                return 0;
+            }
+            finally
+            {
+                exploring = false;
+                ResetExplore();
+            }
+        }
         bool ExploreNow
         {
             get {
@@ -265,6 +371,8 @@ partial class Trio
         public void ResetExplore()
         {
             ResetNavigator();
+            nextLive = DateTime.UtcNow.AddMilliseconds(350 * id);
+            liveResult = null;
             visited.cells.Clear();
             samples = 0;
             heading = (id + 1) * 2.1;
@@ -279,14 +387,16 @@ partial class Trio
         }
         void UpdateExploreInfo()
         {
-            if (exploreSwitch == null)
+            if (exploreSwitch == null || mapPanel == null)
                 return;
+            liveSwitch.IsEnabled = !exploring;
             mapPanel.Visibility = exploring ? Visibility.Visible : Visibility.Collapsed;
             footprints.InvalidateVisual();
             exploreSwitch.Content =
                 exploring ? "Erkundung beenden und Karte löschen" : "Erkundung für alle drei erlauben …";
             exploreInfo.Text = exploring ? "Aktiv · " + visited.cells.Count + " Felder für " + names[id] +
-                                               " · pausiert im Einstellungsfenster"
+                                               " · pausiert im Einstellungsfenster\n" +
+                                               (LiveNotice() == "" ? "Vision aus" : liveResult ?? "Vision wartet auf den nächsten Blick")
                                          : "Aus · keine automatische Bildübertragung";
         }
         void ExplorePanel(StackPanel config)
@@ -296,9 +406,14 @@ partial class Trio
             config.Children.Add(exploreSwitch);
             exploreInfo = Label("");
             config.Children.Add(exploreInfo);
+            config.Children.Add(Label("Vision Decision bei der Erkundung · " + names[id]));
+            var options = new List<string>(visionNames) { "Aus · nur Kanten erkennen" };
+            liveSwitch = new ComboBox { ItemsSource = options, SelectedIndex = liveModel, Margin = new Thickness(5) };
+            config.Children.Add(liveSwitch);
+            config.Children.Add(Label("Qwen3-VL frühestens alle 5 s, andere Modelle alle 20 s. Nur lokale Bildtypen. Bei „Nur lokale Regeln“ bleibt Vision aus. Vor dem Start speichern."));
             NavigatorPanel(config);
             footprints = new Footprints(this);
-            mapPanel = new Expander { Header = "Meine Karte · hell besucht, dunkel Kante", Content = footprints,
+            mapPanel = new Expander { Header = "Meine Karte · hell besucht, dunkel Kante, violett Bildtyp", Content = footprints,
                                       Margin = new Thickness(4) };
             config.Children.Add(mapPanel);
             UpdateExploreInfo();
@@ -374,9 +489,10 @@ partial class Trio
                 if (view.Width * 2 > screen.Bounds.Width || view.Height * 2 > screen.Bounds.Height)
                     return rules.actions["still/idle"];
                 BorderHint edges;
+                string png;
                 try
                 {
-                    edges = ObservePatch(view);
+                    edges = ObservePatch(view, CanObserve(now), out png);
                 }
                 catch (System.ComponentModel.Win32Exception)
                 {
@@ -393,6 +509,7 @@ partial class Trio
                     return rules.actions["still/idle"];
                 }
                 var visit = visited.Remember(origin, edges, now);
+                if (png != null) StartLive(png, visit);
                 terrain = visit.count > 1 ? "revisit" : edges == BorderHint.None ? "open" : "edge";
                 var rule = rules.actions["explore/" + terrain];
                 Consult(now, edges);

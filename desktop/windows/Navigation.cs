@@ -42,14 +42,14 @@ partial class Trio
         }
         void NavigatorPanel(StackPanel config)
         {
-            config.Children.Add(Label("Modell für die Erkundung · " + names[id]));
+            config.Children.Add(Label("Bewegungsempfehlung · " + names[id]));
             navigatorPicker =
                 new ComboBox { ItemsSource = NavigatorOptions(), SelectedIndex = navigator, Margin = new Thickness(5) };
             config.Children.Add(navigatorPicker);
             navInfo = Label("");
             config.Children.Add(navInfo);
             navigatorPicker.SelectionChanged += (sender, e) => RefreshNavigator();
-            config.Children.Add(Btn("Erkundungsmodell speichern", SaveSettings));
+            config.Children.Add(Btn("Erkundungsmodelle speichern", SaveSettings));
             RefreshNavigator();
         }
         void SaveSettings()

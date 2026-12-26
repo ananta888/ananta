@@ -421,13 +421,19 @@ partial class Trio
         using (var g = D.Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96.0;
         if (args.Length > 0 && args[0] == "--test-hub")
             return HubTest();
-        if (args.Length > 0 && args[0] == "--test-picture")
+        if (args.Length > 0 && (args[0] == "--test-picture" || args[0] == "--test-live"))
         {
             app.Dispatcher.BeginInvoke(new Action(async () =>
                                                   {
                                                       try
                                                       {
-                                                          int code = await new Pet(0).TestPictureChat();
+                                                          int code = 0;
+                                                      if (args[0] == "--test-live")
+                                                      {
+                                                          for (int i = 0; i < 3 && code == 0; i++)
+                                                              code = await new Pet(i).TestLive();
+                                                      }
+                                                      else code = await new Pet(0).TestPictureChat();
                                                           closing = true;
                                                           app.Shutdown(code);
                                                       }

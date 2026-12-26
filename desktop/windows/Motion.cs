@@ -132,6 +132,7 @@ partial class Trio
             center = Value(data, 7, 0, 2, 1);
             lead = Value(data, 8, 60, 320, 160);
             autoSpeak = Value(data,13,0,1,0)==1;
+            liveModel = Value(data, 14, 0, visionKeys.Length, 0);
             visionModel = Value(data, 12, 0, 3, 0);
             magic = Value(data, 10, 0, 4, 0);
             autoMagic = Value(data, 11, 0, 1, 0) == 1;

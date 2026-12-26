@@ -190,7 +190,11 @@ partial class Trio
         void StoreSettings(int[] values)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Config));
-            File.WriteAllText(Config, Json().Serialize(values));
+            // The final setting is desktop-only. Keep the 14-field browser protocol stable.
+            var stored = new int[values.Length + 1];
+            values.CopyTo(stored, 0);
+            stored[values.Length] = liveModel;
+            File.WriteAllText(Config, Json().Serialize(stored));
             committed = values;
         }
         string Patch(int index, int value)

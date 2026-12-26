@@ -280,18 +280,19 @@ partial class Trio
         string visionStatus = "";
         static readonly string[] visionKeys = { "qwen", "inkling", "qwen4", "basalt" };
         static readonly string[] visionNames = { "Qwen3-VL 2B", "Inkling 2 Mini", "Qwen4 35B · llama.cpp", "Qwen4 35B · Basalt (RTX)" };
-        async Task<string> ClassifyImage(string image)
+        async Task<string> ClassifyImage(string image, Action<string> report = null, int profile = -1)
         {
-            int index = visionModel;
+            if (report == null) report = s => visionStatus = s;
+            int index = profile < 0 ? visionModel : profile;
             var gpu = visionKeys[index];
             var info = new Dictionary<string, object>();
-            visionStatus = visionNames[index] + " · nicht verfügbar";
+            report(visionNames[index] + " · nicht verfügbar");
             try
             {
                 string value = await Task.Run(() => Call("vision", id, new { image = image, gpu = gpu }, null, info));
                 object mode;
                 if (info.TryGetValue("mode", out mode))
-                    visionStatus = visionNames[index] + (Convert.ToString(mode) == "basalt" ? "" : Convert.ToString(mode) == "cpu" ? " · CPU" : " · Radeon");
+                    report(visionNames[index] + (Convert.ToString(mode) == "basalt" ? "" : Convert.ToString(mode) == "cpu" ? " · CPU" : " · Radeon"));
                 return value;
             }
             catch
@@ -308,7 +309,7 @@ partial class Trio
                 case "vision_start": reason = "Start fehlgeschlagen"; break;
                 default: reason = "Vision nicht verfügbar"; break;
                 }
-                visionStatus = visionNames[index] + " · " + reason;
+                report(visionNames[index] + " · " + reason);
                 throw;
             }
         }
@@ -702,7 +703,10 @@ partial class Trio
                 autoSpeak = speakChoice.IsChecked == true;
                 var values=Values();
                 values[9]=navigator;
-                StoreSettings(values);
+                int previousLive = liveModel;
+                if (!exploring) liveModel = liveSwitch.SelectedIndex;
+                try { StoreSettings(values); }
+                catch { liveModel = previousLive; throw; }
                 return true;
             }
             catch
