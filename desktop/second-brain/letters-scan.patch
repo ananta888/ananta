@@ -1,0 +1,95 @@
+diff --git a/app.py b/app.py
+index c9e88ff..cb43a89 100644
+--- a/app.py
++++ b/app.py
+@@ -1,6 +1,7 @@
+ #!/usr/bin/env python3
+ """Local-only letters vault. Optional isolated CPU LightRAG; no external model calls."""
+ from __future__ import annotations
++import time, ananta_scan
+ import base64, datetime, hashlib, io, json, os, re, secrets, sqlite3, subprocess, tempfile, zipfile, stat, math
+ from pathlib import Path
+ from flask import Flask, request, jsonify, send_from_directory, send_file
+@@ -208,14 +209,14 @@ def validate_geometry(pre,content,mime):
+ def store_package(package,password):
+     return store_payload(json.loads(decrypt(package,password)),package)
+
+-def store_direct(package):
++def store_direct(package,scan=None):
+     if not isinstance(package,dict) or set(package)!={"v","kind","payload"} or package["v"]!=2 or package["kind"]!="direct" or not isinstance(package["payload"],str) or len(package["payload"])>(LIMIT*4//3+8):
+         raise ValueError("Invalid direct package")
+     raw=un64(package["payload"])
+     if len(raw)>LIMIT:raise ValueError("Direct package too large")
+-    return store_payload(json.loads(raw),package)
++    return store_payload(json.loads(raw),package,scan)
+
+-def store_payload(obj,package):
++def store_payload(obj,package,scan=None):
+     if not isinstance(obj,dict) or not isinstance(obj.get("filename"),str):raise ValueError("Ungültiges Dokumentpaket.")
+     name=Path(obj["filename"]).name[:200] or "brief"
+     if set(obj)=={"filename","mime","data"}:
+@@ -260,8 +261,14 @@ def store_payload(obj,package):
+             count=json.loads(existing["meta"]).get("page_count",1)
+             return {"id":id,"duplicate":True,"receipt":durable_receipt(package,count)}
+     texts=[]
++    reports=[]
++    deadline=time.monotonic()+720
+     for page_mime,page_data in contents:
+-        text,method=ocr(page_data,page_mime)
++        if scan and page_mime in ("image/png","image/webp","image/jpeg") and scan["vision"]:
++            text,method,report=ananta_scan.scan(page_data,VAULT,deadline-time.monotonic())
++            reports.append(report)
++        else:
++            text,method=ocr(page_data,page_mime)
+         if not text.strip():raise ValueError("Kein Text auf einer Seite erkannt; Paket behalten und Foto prüfen.")
+         texts.append((text,method))
+     count=len(texts)
+@@ -273,6 +280,10 @@ def store_payload(obj,package):
+     text="\n\n".join(f"===== Seite {i} =====\n{t}" for i,(t,_) in enumerate(texts,1)) if len(texts)>1 else texts[0][0]
+     if len(text)>200000:raise ValueError("Erkannter Text zu lang.")
+     meta=extract(text," + ".join(dict.fromkeys(m for _,m in texts)))
++    if scan:
++        meta["scan_pages"]=reports
++        if scan["agent"]:
++            ananta_scan.classify(text,meta,scan["agent"])
+     meta["page_count"]=count
+     if preliminary:meta["preliminary_ocr"]=preliminary
+     meta["page_sha256"]=[hashlib.sha256(c).hexdigest() for _,c in contents]
+@@ -387,9 +398,16 @@ def imp():
+ def imp_direct():
+     try:
+         j=request.get_json()
+-        if not isinstance(j,dict) or set(j)!={"package"}:raise ValueError()
+-        result=store_direct(j["package"])
+-        return jsonify(receipt=result["receipt"],duplicate=result["duplicate"])
++        if not isinstance(j,dict) or set(j) not in ({"package"},{"package","scan"}):raise ValueError()
++        scan=j.get("scan")
++        if "scan" in j and (not isinstance(scan,dict) or set(scan)!={"agent","vision"} or
++                scan["agent"] not in ("Ananta","Infinity","Luna","") or type(scan["vision"]) is not bool):
++            raise ValueError()
++        result=store_direct(j["package"],scan)
++        reply=dict(receipt=result["receipt"],duplicate=result["duplicate"])
++        if scan and not result["duplicate"]:
++            reply["summary"]={k:result["meta"][k] for k in ("category","ocr")}
++        return jsonify(reply)
+     except (ValueError,TypeError,KeyError,OSError,subprocess.SubprocessError,json.JSONDecodeError):
+         return jsonify(error="Import fehlgeschlagen: Original oder OCR bitte prüfen."),400
+ @app.get("/api/cloud")
+diff --git a/meet_bridge/bridge.py b/meet_bridge/bridge.py
+index 5ada560..ca7682f 100755
+--- a/meet_bridge/bridge.py
++++ b/meet_bridge/bridge.py
+@@ -63,9 +63,11 @@ def action_call(vault,port,request):
+     def local(route,method="GET",obj=None,**kwargs):return vault_call(vault,port,route,method,obj,**kwargs)
+     def value(route,method="GET",obj=None,**kwargs):return json.loads(local(route,method,obj,**kwargs)[0])
+     if action=="capture/import":
+-        if set(p)!={"package"} or not isinstance(p["package"],dict) or len(jsonbytes(p))>48*1024*1024:raise ValueError("invalid import package")
++        if set(p) not in ({"package"},{"package","scan"}) or not isinstance(p["package"],dict) or len(jsonbytes(p))>48*1024*1024:raise ValueError("invalid import package")
+         j=value("import-direct","POST",p,timeout=900,max_bytes=8192)
+-        return {"receipt":j["receipt"],"duplicate":bool(j["duplicate"])}
++        reply={"receipt":j["receipt"],"duplicate":bool(j["duplicate"])}
++        if "summary" in j:reply["summary"]=j["summary"]
++        return reply
+     if action=="capture/query":
+         if set(p)!={"agent","query"} or p["agent"] not in ("Ananta","Infinity","Luna") or not isinstance(p["query"],str) or not 1<=len(p["query"].strip())<=500:raise ValueError("invalid query")
+         j=value("search","POST",{"query":p["query"].strip()},timeout=80,max_bytes=256*1024)

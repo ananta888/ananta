@@ -1,3 +1,68 @@
+diff --git a/frontend/second-brain/app.js b/frontend/second-brain/app.js
+index bfe3a73..1d6e424 100644
+--- a/frontend/second-brain/app.js
++++ b/frontend/second-brain/app.js
+@@ -2,6 +2,16 @@
+ (async()=>{
+ const relay=await createSecondBrainRelay();
+ const scope=relay.scope;
++window.addEventListener("message",e=>{
++ if(e.origin===location.origin&&e.source===parent&&e.data==="sb-pause-camera"&&SB_CAMERA.active)SB_CAMERA.stop("Kamera pausiert.");
++});
++function scanSettings(){
++ let prefs={};
++ try{prefs=JSON.parse(localStorage.getItem("sb-scan-"+scope)||"{}")||{}}catch{}
++ const roles=(relay.initial.agents||[]).map(x=>x.role);
++ const agent=prefs.agent===undefined?(roles.includes("Ananta")?"Ananta":roles[0]||""):roles.includes(prefs.agent)?prefs.agent:"";
++ return {agent,vision:prefs.vision!==false};
++}
+ document.querySelector("main").hidden=false;
+ const $=id=>document.getElementById(id);
+ const token="";
+@@ -260,8 +270,16 @@ async function sendPending(force=false){
+   for(const row of rows.filter(x=>x.direct&&!x.received&&x.pack&&(force||!x.blocked))){
+    say("capture-status","Übertrage zum Framework · lokale OCR läuft …");
+    try{
+-    const j=await relay.call("capture/import",{package:row.pack});
++    const payload={package:row.pack};
++    if(row.scan){
++     const current=await relay.refresh();
++     payload.scan={...row.scan};
++     if(!current.agents?.some(a=>a.role===row.scan.agent))payload.scan.agent="";
++    }
++    const j=await relay.call("capture/import",payload);
+     await verifyReceipt(j.receipt);
++    if(j.summary)say("capture-status",j.summary.ocr+" · "+j.summary.category+" · im Second Brain gespeichert. Unter Dokumente prüfen.");
++    if(j.duplicate)say("capture-status","Bereits im Second Brain vorhanden. Kein Duplikat angelegt.");
+    }catch(e){say("capture-status",e.message.includes("Scan lokal")?e.message:"Noch nicht bestätigt · Scan lokal gespeichert. Später erneut versuchen.",true);break}
+   }
+  }finally{sending=false;await showQueue()}
+@@ -274,7 +292,7 @@ $("send-direct").onclick=async()=>{
+   if(SB_OCR.busy())SB_OCR.cancel("Vor-OCR beendet; fertige Ergebnisse werden übernommen.");
+   const pack={v:2,kind:"direct",payload:b64(await buildPayload(pendingPages))};
+   const id=crypto.randomUUID(),hash=await hashPack(pack);
+-  await tx("readwrite",s=>s.add({id,hash,pack,direct:true,received:false}));
++  await tx("readwrite",s=>s.add({id,hash,pack,scan:scanSettings(),direct:true,received:false}));
+   pendingPages.length=0;activeIndex=0;showPages();showPanel("storage");$("capture").value="";
+   say("capture-status","Scan lokal gespeichert · warte auf bestätigten Framework-Import.");
+   await showQueue();await sendPending(true);
+diff --git a/frontend/second-brain/release.json b/frontend/second-brain/release.json
+index 7e60a8d..35b8483 100644
+--- a/frontend/second-brain/release.json
++++ b/frontend/second-brain/release.json
+@@ -1 +1 @@
+-{"version": 12, "label": "Meet-Beleglabor"}
+\ No newline at end of file
++{"version":13,"label":"Dokumentenerkennung"}
+diff --git a/frontend/second-brain/sw.js b/frontend/second-brain/sw.js
+index d4a66d5..034fbe7 100644
+--- a/frontend/second-brain/sw.js
++++ b/frontend/second-brain/sw.js
+@@ -1 +1 @@
+-const C="sb-meet-static-v12";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
+\ No newline at end of file
++const C="sb-meet-static-v13";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
+\ No newline at end of file
 diff --git a/frontend/src/app/features/machine/machine-avatar-artwork.ts b/frontend/src/app/features/machine/machine-avatar-artwork.ts
 index 907709e..33567ea 100644
 --- a/frontend/src/app/features/machine/machine-avatar-artwork.ts
@@ -339,6 +404,160 @@ index f21e570..e560905 100644
    readonly isMachine = machineChatMessage;
    readonly hasReply = chatReplyReference;
    readonly roomLink = codecompassRoomLink;
+diff --git a/frontend/src/app/shared/second-brain-launcher.component.ts b/frontend/src/app/shared/second-brain-launcher.component.ts
+index 73320c5..6562723 100644
+--- a/frontend/src/app/shared/second-brain-launcher.component.ts
++++ b/frontend/src/app/shared/second-brain-launcher.component.ts
+@@ -26,9 +26,24 @@ export function privateEmbeddedUrl(raw:string):string|null{
+   template:`<section class="sb" aria-label="Privates Second Brain">
+     <p class="eyebrow">Persönlicher Wissensspeicher</p>
+     <h1>Second Brain</h1>
+-    <p>Dokumente, Briefe und deine drei Agenten direkt in Meet nutzen. Die Verbindung bleibt persönlich, auch wenn du jemanden in deinen Raum einlädst.</p>
+-    <div class="card">
+-      <h2>Raum und Verbindung wählen</h2>
++    <nav class="tabs" aria-label="Second Brain">
++      @for(item of tabs;track item.id){
++        <button type="button" [attr.aria-pressed]="tab()===item.id" (click)="selectTab(item.id)">{{item.title}}</button>
++      }
++    </nav>
++    @if(tab()==="scan"){
++      <div class="summary">
++        <strong>{{selectedRoom()?.title || "Kein Raum gewählt"}}</strong>
++        <span>{{agent() || "Regeln"}} · {{vision()?"OCR + Vision bei Bedarf":"Nur OCR"}}</span>
++        <button type="button" (click)="selectTab('config')">Einstellungen</button>
++      </div>
++      @if(!selectedRoom() || !relayConnected() || !meetFrame()){
++        <p aria-live="polite">{{selectedRoom()?relayNotice():"Wähle in der Konfiguration deinen privaten Raum."}}</p>
++        <button type="button" (click)="selectTab('config')">Zur Konfiguration</button>
++      }
++    }
++    <div [hidden]="tab()!=='config'" class="card">
++      <h2>Raum und Verbindung</h2>
+       <label for="sb-room">Dein eigener privater Raum</label>
+       <select id="sb-room" [value]="selectedRoomId()" (change)="chooseRoom($any($event.target).value)">
+         <option value="">Raum auswählen</option>
+@@ -36,10 +51,21 @@ export function privateEmbeddedUrl(raw:string):string|null{
+       </select>
+       @if(!privateRooms().length){<p>Erstelle unter „Räume“ zuerst deinen eigenen privaten Raum. Eingeladene und öffentliche Räume erhalten keinen Zugriff auf deine private Ablage.</p>}
+       @if(selectedRoom()){
+-        <p>Gewählter Raum: <strong>{{selectedRoom()?.title}}</strong>. Andere Raumteilnehmer erhalten keinen Zugriff.</p>
++        @if(relayAvailable()){
++          <section class="settings">
++            <h2>Dokumentenerkennung</h2>
++            <label for="sb-agent">Wer sortiert neue Scans ein?</label>
++            <select id="sb-agent" [value]="agent()" (change)="setScan($any($event.target).value,vision())">
++              <option value="">Lokale Regeln</option>
++              @for(a of relayAgents();track a.role){<option [value]="a.role" [selected]="a.role===agent()">{{a.role}}</option>}
++            </select>
++            <label class="check"><input type="checkbox" [checked]="vision()" (change)="setScan(agent(),$any($event.target).checked)"> Schlechte Fotos zusätzlich mit Qwen3-VL lesen</label>
++            <small>Unter 80 % OCR-Sicherheit oder bei kaum lesbarem Text prüft das lokale Bildmodell das Foto. Zahlen und Fristen bitte mit dem Original vergleichen.</small>
++            <small aria-live="polite">{{scanNote()}}</small>
++          </section>
++        }
+         <section class="card">
+-          <h2>Direkt über Meet – ohne Tailscale</h2>
+-          <p>Dokumente, Kamera und OCR über diese Website. Die private Framework-Bridge verbindet sich ausgehend und übermittelt verschlüsselte Daten. Bei ausgeschaltetem Framework kannst du weiterhin fotografieren und lokal ablegen.</p>
++          <h2>Direkt über Meet</h2>
+           <p aria-live="polite">{{relayNotice()}}</p>
+           @if(relayAgents().length){<section aria-label="Gekoppelte Schlangen"><h3>Gekoppelte Schlangen</h3><p>Persönliche Second-Brain-Verbindungen. Keine Call- oder Pair-Teilnehmer und keine zusätzlichen Dokumentfreigaben.</p>
+             @for(agent of relayAgents();track agent.role){<div class="actions"><strong>{{agent.role}}</strong><span> {{agent.state==="framework-online"?"zugeordnet · Framework online":"zugeordnet · Framework offline"}}</span><button type="button" [disabled]="relayBusy()" (click)="unlinkAgent(agent.role)">Zuordnung lösen</button></div>}
+@@ -49,8 +75,7 @@ export function privateEmbeddedUrl(raw:string):string|null{
+               @if(!relayConnected()){<button type="button" (click)="createEnrollment()" [disabled]="relayBusy()">Framework koppeln</button>}
+               @else{<button type="button" (click)="revokeRelay()" [disabled]="relayBusy()">Framework entkoppeln</button>}
+               <button type="button" (click)="refreshRelay()" [disabled]="relayBusy()">Verbindung aktualisieren</button>
+-              @if(meetFrame()){<button type="button" (click)="closeMeetFrame()">Beleglabor schließen</button>}
+-              @else{<button class="primary" type="button" (click)="openMeetFrame()">Beleglabor hier öffnen</button>}
++              <button class="primary" type="button" (click)="selectTab('scan')">Zur Dokumentenerkennung</button>
+             </div>
+             @if(relayCode()){
+               <label for="sb-enrollment">Einmaliger Kopplungscode (10 Minuten)</label>
+@@ -80,8 +105,8 @@ export function privateEmbeddedUrl(raw:string):string|null{
+       }
+     </div>
+     @if(meetFrame();as source){
+-      <section class="embedded" aria-label="Meet Beleglabor">
+-        <iframe title="Meet Second-Brain-Beleglabor" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" allow="camera"></iframe>
++      <section [hidden]="tab()!=='scan'" class="embedded" aria-label="Meet Beleglabor">
++        <iframe id="sb-scanner" title="Meet Second-Brain-Beleglabor" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" allow="camera"></iframe>
+         <small>Diese First-Party-Ansicht wird von Meet bereitgestellt. Dokumente gehen ausschließlich als Chiffretext durch den Relay-Dienst; Kamera erst nach deinem Klick.</small>
+       </section>
+     }
+@@ -91,7 +116,7 @@ export function privateEmbeddedUrl(raw:string):string|null{
+         <small aria-live="polite">{{networkNotice()}}</small><small>Falls die Dokumentenansicht leer bleibt: Tailscale verbinden. Im Browser bei webrtc.ananta.de über die Website-Informationen / Website-Einstellungen den Zugriff aufs lokale Netzwerk erlauben (falls angeboten), dann die Dokumentenansicht schließen und erneut öffnen. Die Erlaubnis wird nie automatisch erteilt. Alternativ nutze die separate Briefkamera. Meet kann deine Dokumente im eingebetteten Fenster weder lesen noch weitergeben.</small>
+       </section>
+     }
+-    <details class="card"><summary>Weitere Verbindungen und lokale Kamera</summary>
++    <details [hidden]="tab()!=='config'" class="card"><summary>Weitere Verbindungen und lokale Kamera</summary>
+       <h2>Am Framework / Windows</h2><p>Lokale Briefablage, OCR, Suche und Quellen.</p>
+       <a class="action" href="http://127.0.0.1:17696/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Lokales Second Brain öffnen ↗</a>
+       <h2>Auf Android / Tailscale</h2><p>Nur die eigene private HTTPS-Adresse im Tailnet verwenden, keine öffentliche Funnel-Freigabe.</p>
+@@ -105,9 +130,39 @@ export function privateEmbeddedUrl(raw:string):string|null{
+     </details>
+     <p class="notice">Meet speichert die Verbindung pro privatem Raum und Konto. Die Dokumentinhalte sind während der Relay-Übertragung Ende-zu-Ende verschlüsselt, nie Teil eines Raumchats oder Pair. Scan-Warteschlangen bleiben nach Konto und Raum getrennt auf diesem Browser, bis das Framework den signierten Importbeleg bestätigt.</p>
+   </section>`,
+-  styles:[`.sb{width:min(100%,1150px);margin:1rem auto;padding:1rem;box-sizing:border-box;overflow-wrap:anywhere;min-width:0}.sb h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:.3rem 0}.sb h2{font-size:1.15rem;margin:.5rem 0}.card{padding:1rem;margin:1rem 0;border:1px solid currentColor;border-radius:.75rem}.sb input,.sb select{box-sizing:border-box;width:100%;margin:.5rem 0;min-height:44px;padding:.65rem;border-radius:.5rem;font:inherit;color:inherit;background:inherit}.actions{display:flex;flex-wrap:wrap;gap:.5rem}.sb button,.action{display:inline-flex;align-items:center;min-height:44px;border:1px solid currentColor;padding:.55rem .8rem;border-radius:.5rem;font:inherit;color:inherit;background:transparent;vertical-align:middle}.sb button:disabled{opacity:.5}.sb small{display:block;line-height:1.5}.notice{font-size:.92rem;line-height:1.55}.eyebrow{text-transform:uppercase;letter-spacing:.08em}.embedded{min-width:0}.embedded iframe{display:block;width:100%;min-height:70vh;height:clamp(600px,80vh,1000px);border:1px solid currentColor;border-radius:.5rem;box-sizing:border-box}.sb summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.sb button.primary{font-weight:700}`]
++  styles:[`.sb [hidden]{display:none!important}.sb .tabs{display:flex;gap:.35rem;overflow:auto;padding:.3rem 0}.sb .tabs button{border:0;white-space:nowrap;cursor:pointer;font-size:clamp(.79rem,3vw,1rem);padding:.55rem .65rem}.sb .tabs button[aria-pressed=true]{background:#86e7c2;color:#07352d;font-weight:700}.summary,.check{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin:.65rem 0}.summary span{font-size:.88rem}.summary button{margin-left:auto}.sb .check input{width:1.3rem;accent-color:#159575}.settings{padding:.8rem;background:#3da68e17;border-radius:.8rem}.sb .embedded iframe{height:82dvh;border:0}.sb{width:min(100%,1150px);margin:1rem auto;padding:1rem;box-sizing:border-box;overflow-wrap:anywhere;min-width:0}.sb h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:.3rem 0}.sb h2{font-size:1.15rem;margin:.5rem 0}.card{padding:1rem;margin:1rem 0;border:1px solid currentColor;border-radius:.75rem}.sb input,.sb select{box-sizing:border-box;width:100%;margin:.5rem 0;min-height:44px;padding:.65rem;border-radius:.5rem;font:inherit;color:inherit;background:inherit}.actions{display:flex;flex-wrap:wrap;gap:.5rem}.sb button,.action{display:inline-flex;align-items:center;min-height:44px;border:1px solid currentColor;padding:.55rem .8rem;border-radius:.5rem;font:inherit;color:inherit;background:transparent;vertical-align:middle}.sb button:disabled{opacity:.5}.sb small{display:block;line-height:1.5}.notice{font-size:.92rem;line-height:1.55}.eyebrow{text-transform:uppercase;letter-spacing:.08em}.embedded{min-width:0}.embedded iframe{display:block;width:100%;min-height:70vh;height:clamp(600px,80vh,1000px);border:1px solid currentColor;border-radius:.5rem;box-sizing:border-box}.sb summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.sb button.primary{font-weight:700}`]
+ })
+ export class SecondBrainLauncherComponent{
++  readonly tabs=[{id:"scan",title:"Dokumentenerkennung"},{id:"config",title:"Konfiguration"}] as const;
++  readonly tab=signal<"scan"|"config">("scan");
++  readonly agent=signal("");
++  readonly vision=signal(true);
++  readonly scanNote=signal("");
++  private scanKey="";
++  selectTab(id:"scan"|"config"){
++    if(id==="config"){
++      (document.getElementById("sb-scanner") as HTMLIFrameElement|null)?.contentWindow?.postMessage("sb-pause-camera",location.origin);
++    }else{
++      this.hide();
++      if(!this.meetFrame())this.openMeetFrame();
++    }
++    this.tab.set(id);
++  }
++  setScan(agent:string,vision:boolean){
++    if(!this.scanKey)return;
++    const saved=this.write(this.scanKey,JSON.stringify({agent,vision}));
++    this.scanNote.set(saved?"Für neue Scans in diesem Browser gespeichert.":"Speichern nicht möglich. Browserspeicher prüfen.");
++    if(saved){this.agent.set(agent);this.vision.set(vision);}
++  }
++  private readScan(scope:string){
++    if(!/^[A-Za-z0-9_-]{43}$/.test(scope))return;
++    this.scanKey="sb-scan-"+scope;
++    let prefs:{agent?:string;vision?:boolean}={};
++    try{prefs=JSON.parse(this.read(this.scanKey)||"{}")||{}}catch{}
++    const roles=this.relayAgents().map(x=>x.role);
++    this.agent.set(prefs.agent===undefined?(roles.includes("Ananta")?"Ananta":roles[0]||""):roles.includes(prefs.agent)?prefs.agent:"");
++    this.vision.set(prefs.vision!==false);
++  }
+   readonly identityKey=input.required<string>();
+   readonly rooms=input<readonly RoomSummary[]>([]);
+   readonly preferredRoomId=input("");
+@@ -174,14 +229,14 @@ export class SecondBrainLauncherComponent{
+         const selected=this.selectedRoomId();
+         let next=valid(selected)?selected:"";
+         if(preferred!==this.seenPreferred&&valid(preferred))next=preferred;
+-        else if(!next){const prior=this.read(this.selectionKey())||"";if(valid(prior))next=prior;}
++        else if(!next){const prior=this.read(this.selectionKey())||"";if(valid(prior))next=prior;else if(identity&&rooms.length===1)next=rooms[0]!.roomId;}
+         if(!preferred||valid(preferred))this.seenPreferred=preferred;
+         if(next!==this.loadedRoom||accountChanged){this.activate(next);}
+       });
+     })
+   }
+   private activate(room:string){
+-    this.hide();this.selectedRoomId.set(room);this.loadedRoom=room;
++    this.scanKey="";this.agent.set("");this.vision.set(true);this.scanNote.set("");this.hide();this.selectedRoomId.set(room);this.loadedRoom=room;
+     const raw=room?this.read(this.roomKey(room)):null;
+     const bound=raw&&privateEmbeddedUrl(raw)?privateCaptureUrl(raw):null;
+     this.binding.set(bound);this.roomInput.set(bound||"");this.roomNote.set("");
+@@ -208,7 +263,7 @@ export class SecondBrainLauncherComponent{
+     }catch{if(this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId)this.relayNotice.set("Verbindung gerade nicht erreichbar.");return null}
+     finally{if(this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId)this.relayBusy.set(false)}
+   }
+-  async refreshRelay(){const result=await this.relayRequest("connection");if(result){this.relayAvailable.set(true);this.relayConnected.set(result.connected===true);this.relayAgents.set(Array.isArray(result.agents)?result.agents.filter((a:{role?:string;state?:string})=>["Ananta","Infinity","Luna"].includes(a.role||"")&&["framework-online","assigned"].includes(a.state||"")):[]);if(result.connected)this.relayCode.set("");this.relayNotice.set(result.connected?(result.online?"Framework verbunden.":"Framework gekoppelt, gerade offline. Scans können lokal vorgemerkt werden."):"Noch kein Framework gekoppelt. Beleglabor kann trotzdem zum Scannen geöffnet werden.");}}
++  async refreshRelay(){const result=await this.relayRequest("connection");if(result){this.relayAvailable.set(true);this.relayConnected.set(result.connected===true);this.relayAgents.set(Array.isArray(result.agents)?result.agents.filter((a:{role?:string;state?:string})=>["Ananta","Infinity","Luna"].includes(a.role||"")&&["framework-online","assigned"].includes(a.state||"")):[]);this.readScan(result.scope);if(this.tab()==="scan"&&!this.meetFrame())this.openMeetFrame();if(result.connected)this.relayCode.set("");this.relayNotice.set(result.connected?(result.online?"Framework verbunden.":"Framework gekoppelt, gerade offline. Scans können lokal vorgemerkt werden."):"Noch kein Framework gekoppelt. Beleglabor kann trotzdem zum Scannen geöffnet werden.");}}
+   async unlinkAgent(role:string){if(!["Ananta","Infinity","Luna"].includes(role)||!confirm("Zuordnung dieser Schlange zum Raum lösen? Eine automatisch eingerichtete Framework-Verbindung wird nur entfernt, wenn keine weitere Schlange sie benötigt."))return;const result=await this.relayRequest("agents",{role,action:"unlink"});if(result){await this.refreshRelay()}}
+   async createEnrollment(){const result=await this.relayRequest("enrollment",{});if(result&&typeof result.code==="string")this.relayCode.set(result.code)}
+   async revokeRelay(){if(!confirm("Diese private Framework-Kopplung entfernen? Deine bereits gespeicherten Scans bleiben auf diesem Browser."))return;const result=await this.relayRequest("disconnect",{});if(result){this.closeMeetFrame();await this.refreshRelay()}}
 diff --git a/frontend/src/app/webrtc/peer-mesh.service.ts b/frontend/src/app/webrtc/peer-mesh.service.ts
 index 71b5e4e..25d1d01 100644
 --- a/frontend/src/app/webrtc/peer-mesh.service.ts
@@ -453,3 +672,38 @@ index f8520f8..779569b 100644
        slots.push(created);
        try { configure(sender); }
        catch (error) { this.release(pc, sender); throw error; }
+diff --git a/test/second-brain-meet-scanner.browser.test.js b/test/second-brain-meet-scanner.browser.test.js
+index 5b15147..0bd94c0 100644
+--- a/test/second-brain-meet-scanner.browser.test.js
++++ b/test/second-brain-meet-scanner.browser.test.js
+@@ -46,15 +46,16 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
+   p.on("pageerror",e=>errors.push(String(e)));
+   p.on("request",r=>{if(!r.url().startsWith(origin)&&!r.url().startsWith("blob:"))external.push(new URL(r.url()).origin);if(r.url().includes("/api/second-brain/")&&r.postData()?.includes("Musterverein"))leaks.push("plaintext")});
+   await p.goto(origin+"/?section=second-brain");await p.getByRole("heading",{name:"Privates Second Brain",exact:true}).waitFor();await p.evaluate(token=>sessionStorage.setItem("webrtc.oidc.access-token",token),a);await p.reload();
++  const settingsTab=p.getByRole("button",{name:"Konfiguration",exact:true});await settingsTab.click();
+   const selector=p.getByLabel("Dein eigener privater Raum");await selector.locator("option",{hasText:"Owner synthetic"}).waitFor({state:"attached"});await selector.selectOption(room);
+-  const openButton=p.getByRole("button",{name:"Beleglabor hier öffnen"});await openButton.waitFor();
++  const openButton=p.getByRole("button",{name:"Dokumentenerkennung",exact:true});await openButton.waitFor();await p.locator("#sb-agent").waitFor();await p.locator(".check input").uncheck();await p.locator(".check input").check();
+   await openButton.click();const frame=p.frameLocator('iframe[title="Meet Second-Brain-Beleglabor"]');
+   await frame.locator("#secure").waitFor();await frame.locator("#camera-start").click();await frame.locator("#camera-snapshot").click();await frame.locator("#camera-retake").waitFor();await frame.locator("#camera-retake").click();await frame.locator("#camera-stop").click();
+   await frame.locator("#capture").setInputFiles([path.join(temp,"page1.png"),path.join(temp,"page2.png")]);
+   await frame.locator("#ocr-status").filter({hasText:/Vor-OCR abgeschlossen/}).waitFor({timeout:60000}).catch(async e=>{console.log("OCR status",await frame.locator("#ocr-status").textContent(),"page errors",errors,"external",external);throw e});
+   await frame.locator("#save").click();await frame.locator("#queue").getByText(/noch nicht bestätigt/).waitFor({timeout:15000});
+   assert.equal((await fetch("http://127.0.0.1:"+port+"/api/status",{headers:{"X-SB-Token":(await fs.readFile(path.join(vault,"local-token"),"utf8")).trim()}}).then(r=>r.json())).count,0);
+-  await p.getByRole("button",{name:"Beleglabor schließen"}).click();await p.getByRole("button",{name:"Framework koppeln"}).click();
++  await settingsTab.click();await p.getByRole("button",{name:"Framework koppeln"}).click();
+   const code=p.getByLabel("Einmaliger Kopplungscode (10 Minuten)");await code.waitFor();const secret=await code.inputValue();
+   bridge=spawn("python3",[path.join(letters,"meet_bridge/test_driver.py"),origin,String(port),vault],{stdio:["pipe","ignore","ignore"]});bridge.stdin.end(secret+"\n");
+   for(let i=0;i<20;i++){await p.getByRole("button",{name:"Verbindung aktualisieren"}).click();if(await p.getByText("Framework verbunden.",{exact:true}).count())break;await wait(500)}
+@@ -67,9 +68,9 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
+   await frame.locator("#private-detail .private-preview img").waitFor({timeout:20000});await frame.getByRole("button",{name:"Seite 2",exact:true}).click();await frame.locator("img[alt=\"Original Seite 2\"]").waitFor({timeout:20000});
+   const download=c.waitForEvent("download");await frame.getByRole("button",{name:"Original herunterladen",exact:true}).click();assert.ok((await download).suggestedFilename());
+   await frame.locator("#nav-research").click();await frame.locator("#private-question").fill("Fortsetzung Betrag");await frame.locator("[data-private-agent=Ananta]").click();await frame.locator("#private-results").getByText(/42,00 Euro/).first().waitFor({timeout:20000});
+-  await p.getByRole("button",{name:"Beleglabor schließen"}).click();
++  await settingsTab.click();
+   await p.evaluate(token=>sessionStorage.setItem("webrtc.oidc.access-token",token),b);await p.reload();
+-  await selector.locator("option",{hasText:"Other synthetic"}).waitFor({state:"attached"});await selector.selectOption(other);await openButton.click();await frame.locator("#nav-storage").click();
++  await settingsTab.click();await selector.locator("option",{hasText:"Other synthetic"}).waitFor({state:"attached"});await selector.selectOption(other);await openButton.click();await frame.locator("#nav-storage").click();
+   await frame.locator("#queue").getByText("Keine Pakete in der Warteschlange.").waitFor();
+   assert.deepEqual(leaks,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+ });
