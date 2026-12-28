@@ -1,0 +1,376 @@
+diff --git a/meet_bridge/test_session_renewal.py b/meet_bridge/test_session_renewal.py
+new file mode 100644
+index 0000000..afe1c8b
+--- /dev/null
++++ b/meet_bridge/test_session_renewal.py
+@@ -0,0 +1,97 @@
++import os
++import tempfile
++import time
++import unittest
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++import ui_helper as u
++
++
++class Renewal(unittest.TestCase):
++    def setUp(self):
++        temp=tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.root=Path(temp.name)
++        self.path=u.auth_files(self.root)[1]
++        self.clock=1000
++        self.calls=[]
++        self.profile={"display":"Test","sub":"owner"}
++        u.store_session(self.path,self.profile,dict(access_token="access1",expires_in=300,
++            refresh_token="replacement1",refresh_expires_in=1800),self.clock)
++
++    def fake(self,url,data=None,token=None,form=False):
++        if url.endswith("/userinfo"):
++            self.assertEqual(token,"access2")
++            return 200,self.profile
++        self.assertTrue(url.endswith("/token") and form)
++        self.calls.append(data["refresh_token"])
++        self.assertEqual(data["grant_type"],"refresh_token")
++        time.sleep(.015)
++        return 200,dict(access_token="access2",refresh_token="replacement2",expires_in=300,refresh_expires_in=1800)
++
++    def read(self,http=None):
++        return u.session_info(self.root,lambda:self.clock,http or self.fake)
++
++    def test_concurrent(self):
++        self.assertEqual(self.read()["access_token"],"access1")
++        self.assertEqual(self.calls,[])
++        self.clock+=211
++        with ThreadPoolExecutor(max_workers=8) as pool:
++            for v in pool.map(lambda _:self.read(),range(8)):
++                self.assertEqual(v["access_token"],"access2")
++                self.assertNotIn("refresh_token",v)
++        self.assertEqual(self.calls,["replacement1"])
++        self.assertEqual(u.private_json(self.path)["refresh_token"],"replacement2")
++        self.assertEqual(self.path.stat().st_mode & 0o777,0o600)
++
++    def test_wake_from_sleep(self):
++        self.clock+=450
++        self.assertEqual(self.read()["access_token"],"access2")
++
++    def test_expired_session(self):
++        self.clock+=1801
++        self.assertIsNone(self.read())
++        self.assertFalse(self.path.exists())
++        self.assertEqual(self.calls,[])
++
++    def test_revoked(self):
++        self.clock+=215
++        self.assertIsNone(self.read(lambda *a,**k:(400,{"error":"invalid_grant"})))
++        self.assertFalse(self.path.exists())
++
++    def test_identity_change(self):
++        self.clock+=215
++        self.profile={"sub":"another"}
++        self.assertIsNone(self.read())
++        self.assertFalse(self.path.exists())
++
++    def test_outage(self):
++        self.clock+=215
++        failure=lambda *a,**k:(503,{})
++        self.assertEqual(self.read(failure)["access_token"],"access1")
++        self.clock+=90
++        with self.assertRaises(ConnectionError):self.read(failure)
++        self.assertEqual(self.read()["access_token"],"access2")
++
++    def test_rotation_during_outage(self):
++        self.clock+=215
++        def flaky(url,*args,**kw):
++            return (503,{}) if url.endswith("/userinfo") else self.fake(url,*args,**kw)
++        self.assertEqual(self.read(flaky)["access_token"],"access1")
++        self.clock+=15
++        self.assertEqual(self.read()["access_token"],"access2")
++        self.assertEqual(self.calls,["replacement1","replacement2"])
++
++    def test_logout(self):
++        def revoke(url,data,form):
++            self.assertTrue(form and url.endswith("/revoke"))
++            self.assertFalse(self.path.exists())
++            self.assertEqual(data["token"],"replacement1")
++            raise TimeoutError()
++        self.assertFalse(u.logout(self.root,revoke)["signedIn"])
++        self.assertIsNone(self.read())
++
++    def test_no_refresh(self):
++        u.store_session(self.path,self.profile,dict(access_token="old",expires_in=40),self.clock)
++        self.clock+=41
++        self.assertIsNone(self.read())
+diff --git a/meet_bridge/test_ui_helper.py b/meet_bridge/test_ui_helper.py
+index 5d84934..6162dc3 100644
+--- a/meet_bridge/test_ui_helper.py
++++ b/meet_bridge/test_ui_helper.py
+@@ -34,7 +34,8 @@ class Helper(unittest.TestCase):
+   def http(url,data=None,token=None,form=False):
+    calls.append((url,data,token,form))
+    if url.endswith("/auth/device"):return 200,{"verification_uri_complete":"https://keycloak.ananta.de/realms/ananta/device?user_code=synthetic","device_code":"transient-device","expires_in":600,"interval":5}
+-   if url.endswith("/token"):return 200,{"access_token":"synthetic-access","refresh_token":"never-store-refresh","expires_in":300}
++   if url.endswith("/token"):return 200,{"access_token":"synthetic-access","refresh_token":"synthetic-refresh","expires_in":300}
++   if url.endswith("/revoke"):return 200,{}
+    if url.endswith("/userinfo"):return 200,{"sub":"synthetic-subject","preferred_username":"Synthetic"}
+    if url.endswith("/api/rooms"):return 200,{"ownRooms":[{"roomId":self.room,"title":"First","visibility":"private","owned":True},{"roomId":self.other,"title":"Other","visibility":"private","owned":True},{"roomId":"room-000000000000000003","title":"Public","visibility":"public","owned":True}]}
+    if url.endswith("/api/second-brain/agents"):return 200,{"links":links.copy()}
+@@ -51,13 +52,13 @@ class Helper(unittest.TestCase):
+   start=u.device_start(self.root,http,self.now);self.assertIn("verificationUrl",start);self.assertNotIn("transient-device",json.dumps(start))
+   self.assertTrue(u.device_poll(self.root,http,self.now)["pending"]);self.t+=7
+   rooms=u.device_poll(self.root,http,self.now);self.assertTrue(rooms["signedIn"]);self.assertEqual(len(rooms["rooms"]),2)
+-  self.assertNotIn("never-store-refresh",(self.root/".owner-session.json").read_text())
++  self.assertNotIn("synthetic-refresh",json.dumps(rooms));self.assertEqual(u.private_json(self.root/".owner-session.json")["refresh_token"],"synthetic-refresh")
+   args=(self.root,http,self.now,lambda args:1,pair_fn)
+   self.assertEqual(u.connect_role("Ananta",self.room,*args)["links"]["Ananta"],self.room)
+   self.assertEqual(u.connect_role("Infinity",self.room,*args)["links"]["Infinity"],self.room);self.assertEqual(pair_count,1)
+   self.assertEqual(u.connect_role("Ananta",self.other,*args)["links"]["Ananta"],self.other);self.assertEqual(pair_count,2)
+   self.assertEqual(u.connect_role("Luna","room-000000000000000003",*args)["error"],"Wähle einen eigenen privaten Raum.")
+-  self.assertFalse(u.logout(self.root)["signedIn"]);self.assertFalse((self.root/".owner-session.json").exists())
++  self.assertFalse(u.logout(self.root,http)["signedIn"]);self.assertFalse((self.root/".owner-session.json").exists())
+  def test_actual_bridge_heartbeat_from_poll(self):
+   state={"origin":bridge.ORIGIN,"roomId":self.room,"credential":"synthetic","privateKey":ec.generate_private_key(ec.SECP256R1()).private_bytes(bridge.serialization.Encoding.PEM,bridge.serialization.PrivateFormat.PKCS8,bridge.serialization.NoEncryption()).decode()}
+   path=self.root/"heartbeat.json"
+diff --git a/meet_bridge/ui_helper.py b/meet_bridge/ui_helper.py
+index e5399f5..177e505 100755
+--- a/meet_bridge/ui_helper.py
++++ b/meet_bridge/ui_helper.py
+@@ -3,6 +3,7 @@
+ Read a small JSON request on stdin, emit sanitized status only. No listener."""
+ import base64, fcntl, hashlib, json, os, re, secrets, stat, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
+ from pathlib import Path
++from contextlib import contextmanager
+ from typing import Callable
+ ORIGIN="https://webrtc.ananta.de"
+ ROOM=re.compile(r"^room-[a-f0-9]{18}$")
+@@ -31,7 +32,7 @@ def http_json(url,data=None,token=None,form=False):
+         body=urllib.parse.urlencode(data).encode() if form else json.dumps(data,separators=(",",":")).encode()
+     req=urllib.request.Request(url,data=body,headers=headers)
+     try:
+-        with HTTP.open(req,timeout=20) as r:
++        with HTTP.open(req,timeout=5 if url.startswith(ISSUER+"/") else 20) as r:
+             raw=r.read(1024*1024+1)
+             if len(raw)>1024*1024:raise ValueError("response large")
+             return r.status,json.loads(raw)
+@@ -40,7 +41,7 @@ def http_json(url,data=None,token=None,form=False):
+         except Exception:return error.code,{}
+ def auth_files(dir):
+     directory(dir);return dir/".device-pending.json",dir/".owner-session.json"
+-def device_start(dir=STATE,http=http_json,now=time.time):
++def _device_start(dir=STATE,http=http_json,now=time.time):
+     pending,session=auth_files(dir)
+     try:
+         existing=private_json(pending)
+@@ -60,10 +61,14 @@ def _device_poll(dir=STATE,http=http_json,now=time.time):
+     pending,session=auth_files(dir)
+     try:j=private_json(pending)
+     except (OSError,ValueError):
+-        return owner_rooms(dir,http,now) if session_info(dir,now) else {"error":"Bitte Anmeldung erneut starten."}
++        try:prior=private_json(session)
++        except (OSError,ValueError):return {"error":"Bitte Anmeldung erneut starten."}
++        if prior.get("expires_at",0)<=now():return {"error":"Bitte Anmeldung erneut starten."}
++        return owner_rooms(dir,http,now,verified=session_view(prior))
+     if j["expires_at"]<=now():pending.unlink(missing_ok=True);return {"error":"Anmeldung abgelaufen. Bitte erneut starten."}
+     if j["next_poll"]>now():return {"pending":True,"interval":max(1,int(j["next_poll"]-now()+1))}
+     j["next_poll"]=now()+j["interval"];write_private(pending,j)
++    issued=now()
+     result,data=http(ISSUER+"/protocol/openid-connect/token",{"client_id":CLIENT,"grant_type":"urn:ietf:params:oauth:grant-type:device_code","device_code":j["device_code"]},form=True)
+     if result!=200:
+         if data.get("error")=="slow_down":
+@@ -76,34 +81,130 @@ def _device_poll(dir=STATE,http=http_json,now=time.time):
+     code,rooms=http(ORIGIN+"/api/rooms",token=token)
+     usercode,identity=http(ISSUER+"/protocol/openid-connect/userinfo",token=token)
+     if code!=200 or usercode!=200 or not identity.get("sub"):pending.unlink(missing_ok=True);return {"error":"Anmeldung in Meet nicht autorisiert."}
+-    subject=identity["sub"];expires=max(1,min(3600,int(data.get("expires_in",0))))
++    subject=identity["sub"]
+     if not isinstance(subject,str) or len(subject)>200:raise ValueError("subject invalid")
+-    save={"access_token":token,"expires_at":now()+expires,"sub":subject,"display":str(identity.get("preferred_username") or identity.get("name") or subject)[:100]}
+-    write_private(session,save);pending.unlink(missing_ok=True)
+-    # No refresh token stored. Re-authenticate via normal SSO after expiration.
+-    return owner_rooms(dir,http,now)
+-def device_poll(dir=STATE,http=http_json,now=time.time):
+-    directory(dir);fd=os.open(dir/".device.lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
++    account={"sub":subject,"display":str(identity.get("preferred_username") or identity.get("name") or subject)[:100]}
++    save=store_session(session,account,data,issued)
++    pending.unlink(missing_ok=True)
++    return owner_rooms(dir,http,now,verified=session_view(save))
++
++
++@contextmanager
++def session_lock(dir,blocking=True):
++    directory(dir)
++    fd=os.open(dir/".device.lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+     try:
+         st=os.fstat(fd)
+-        if st.st_uid!=os.getuid() or not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode)!=0o600:raise ValueError("private lock invalid")
+-        try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+-        except BlockingIOError:return {"pending":True,"interval":5}
+-        return _device_poll(dir,http,now)
+-    finally:os.close(fd)
+-def session_info(dir=STATE,now=time.time):
+-    pending,session=auth_files(dir)
+-    try:j=private_json(session)
+-    except (OSError,ValueError):return None
+-    if j.get("expires_at",0)<=now():session.unlink(missing_ok=True);return None
+-    return j
++        if st.st_uid!=os.getuid() or not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode)!=0o600:
++            raise ValueError("private lock invalid")
++        fcntl.flock(fd,fcntl.LOCK_EX if blocking else fcntl.LOCK_EX|fcntl.LOCK_NB)
++        yield
++    finally:
++        os.close(fd)
++
++
++def device_start(dir=STATE,http=http_json,now=time.time):
++    with session_lock(dir):
++        return _device_start(dir,http,now)
++
++
++def device_poll(dir=STATE,http=http_json,now=time.time):
++    try:
++        with session_lock(dir,blocking=False):
++            return _device_poll(dir,http,now)
++    except BlockingIOError:
++        return {"pending":True,"interval":5}
++
++
++def store_session(path,identity,data,issued,previous=None):
++    token=data.get("access_token")
++    if not isinstance(token,str) or not 1<=len(token)<=16000:
++        raise ValueError("invalid access token")
++    lifetime=max(1,min(3600,int(data.get("expires_in",0))))
++    value={"access_token":token,"expires_at":issued+lifetime,
++           "sub":identity["sub"],"display":identity["display"]}
++    refresh=data.get("refresh_token",(previous or {}).get("refresh_token"))
++    if isinstance(refresh,str) and 1<=len(refresh)<=16000:
++        value["refresh_token"]=refresh
++        value["refresh_at"]=issued+lifetime-min(90,lifetime*.30)
++        window=int(data.get("refresh_expires_in") or 0)
++        if window>0:
++            value["refresh_until"]=issued+window
++            value["refresh_at"]=min(value["refresh_at"],issued+window*.65)
++        elif previous and "refresh_until" in previous and "refresh_token" not in data:
++            value["refresh_until"]=previous["refresh_until"]
++    write_private(path,value)
++    return value
++
++
++def session_view(value):
++    return {k:value[k] for k in ("access_token","expires_at","sub","display")}
++
++
++def session_info(dir=STATE,now=time.time,http=http_json):
++    _,path=auth_files(dir)
++    def load():
++        try:return private_json(path)
++        except (OSError,ValueError):return None
++    def fresh(value):
++        return value and now()<min(value["expires_at"],value.get("refresh_at",value["expires_at"]))
++    current=load()
++    if not current:return None
++    if fresh(current):return session_view(current)
++    with session_lock(dir):
++        # A concurrent Firefox, Windows or avatar process may have rotated it.
++        old=load()
++        if not old:return None
++        if fresh(old):return session_view(old)
++        issued=now()
++        if not old.get("refresh_token") or old.get("refresh_until",float("inf"))<=issued:
++            if old["expires_at"]>issued:return session_view(old)
++            path.unlink(missing_ok=True)
++            return None
++        def transient():
++            if old["expires_at"]>now():
++                old["refresh_at"]=min(old["expires_at"],now()+10)
++                write_private(path,old)
++                return session_view(old)
++            raise ConnectionError("session renewal unavailable")
++        try:
++            status,data=http(ISSUER+"/protocol/openid-connect/token",
++                {"client_id":CLIENT,"grant_type":"refresh_token","refresh_token":old["refresh_token"]},form=True)
++        except (OSError,ValueError):
++            return transient()
++        if status in (408,429) or status>=500:return transient()
++        if status!=200 or not isinstance(data,dict) or not data.get("access_token"):
++            path.unlink(missing_ok=True)
++            return None
++        # Keep a rotated token across transient verification failures. Never
++        # expose the replacement access token until the subject is confirmed.
++        candidate=data
++        try:
++            code,identity=http(ISSUER+"/protocol/openid-connect/userinfo",token=candidate["access_token"])
++        except (OSError,ValueError):
++            code,identity=503,{}
++        if code in (408,429) or code>=500:
++            rotated=candidate.get("refresh_token")
++            if isinstance(rotated,str) and 1<=len(rotated)<=16000:
++                old["refresh_token"]=rotated
++                if candidate.get("refresh_expires_in"):
++                    old["refresh_until"]=issued+int(candidate["refresh_expires_in"])
++                write_private(path,old)
++            return transient()
++        if code!=200 or not isinstance(identity,dict) or identity.get("sub")!=old["sub"]:
++            path.unlink(missing_ok=True)
++            return None
++        updated=store_session(path,old,candidate,issued,old)
++        return session_view(updated)
++
++
+ def link_path(dir,subject):return dir/(".links-"+hashlib.sha256((ISSUER+"|"+subject).encode()).hexdigest()+".json")
+ def link_map(dir,subject):
+     try:j=private_json(link_path(dir,subject))
+     except (OSError,ValueError):return {}
+     return {r:v for r,v in j.items() if r in ROLES and isinstance(v,str) and ROOM.fullmatch(v)}
+-def owner_rooms(dir=STATE,http=http_json,now=time.time,runner=None):
+-    session=session_info(dir,now)
++def owner_rooms(dir=STATE,http=http_json,now=time.time,runner=None,verified=None):
++    session=verified or session_info(dir,now,http)
+     if session is None:return {"signedIn":False,"rooms":[],"connections":[],"links":{}}
+     code,j=http(ORIGIN+"/api/rooms",token=session["access_token"])
+     if code!=200:return {"signedIn":False,"rooms":[],"connections":[],"links":{},"notice":"Bitte erneut anmelden."}
+@@ -115,7 +216,7 @@ def owner_rooms(dir=STATE,http=http_json,now=time.time,runner=None):
+     return {"signedIn":True,"display":session["display"],"rooms":rooms,"links":links,"connections":connections}
+ def _connect_role(role,room,dir=STATE,http=http_json,now=time.time,runner=None,pair_fn=None):
+     if role not in ROLES or not isinstance(room,str) or not ROOM.fullmatch(room):return {"error":"Ungültige Schlange oder Raum."}
+-    session=session_info(dir,now)
++    session=session_info(dir,now,http)
+     if not session:return {"error":"Bitte mit deinem Ananta-Konto anmelden."}
+     listing=owner_rooms(dir,http,now,runner)
+     if room not in {r["roomId"] for r in listing.get("rooms",[])}:return {"error":"Wähle einen eigenen privaten Raum."}
+@@ -147,14 +248,23 @@ def connect_role(role,room,dir=STATE,http=http_json,now=time.time,runner=None,pa
+     finally:os.close(fd)
+ def unlink_role(role,room,dir=STATE,http=http_json,now=time.time):
+     if role not in ROLES or not isinstance(room,str) or not ROOM.fullmatch(room):return {"error":"Ungültige Schlange oder Raum."}
+-    session=session_info(dir,now)
++    session=session_info(dir,now,http)
+     if not session:return {"error":"Bitte erneut anmelden."}
+     code,j=http(ORIGIN+"/api/second-brain/rooms/"+room+"/agents",{"role":role,"action":"unlink"},token=session["access_token"])
+     if code!=200:return {"error":"Zuordnung konnte nicht gelöst werden."}
+     return {**owner_rooms(dir,http,now),"notice":role+" · Raumzuordnung gelöst."}
+-def logout(dir=STATE):
+-    pending,session=auth_files(dir)
+-    pending.unlink(missing_ok=True);session.unlink(missing_ok=True)
++def logout(dir=STATE,http=http_json):
++    with session_lock(dir):
++        pending,session=auth_files(dir)
++        try:refresh=private_json(session).get("refresh_token")
++        except (ValueError,OSError):refresh=None
++        pending.unlink(missing_ok=True)
++        session.unlink(missing_ok=True)
++    if refresh:
++        try:
++            http(ISSUER+"/protocol/openid-connect/revoke",
++                 {"client_id":CLIENT,"token_type_hint":"refresh_token","token":refresh},form=True)
++        except (ValueError,OSError):pass
+     return {"signedIn":False,"rooms":[],"connections":[],"links":{},"notice":"Lokale Anmeldung beendet; vorhandene Framework-Kopplungen bleiben bestehen."}
+
+ def directory(path):
+@@ -166,7 +276,7 @@ def private_json(path):
+     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+     with os.fdopen(fd,"r") as f:
+         st=os.fstat(f.fileno())
+-        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or stat.S_IMODE(st.st_mode)!=0o600 or st.st_size>16384:raise ValueError("private state file mode")
++        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or stat.S_IMODE(st.st_mode)!=0o600 or st.st_size>(35000 if path.name==".owner-session.json" else 16384):raise ValueError("private state file mode")
+         j=json.load(f)
+         if not isinstance(j,dict):raise ValueError("private state invalid")
+         return j
