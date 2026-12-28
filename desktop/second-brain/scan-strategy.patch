@@ -33,7 +33,7 @@ index a4303de..5938e64 100755
                  status("offline");time.sleep(4)
 diff --git a/meet_bridge/scan_strategy.py b/meet_bridge/scan_strategy.py
 new file mode 100644
-index 0000000..8ecb754
+index 0000000..290a34a
 --- /dev/null
 +++ b/meet_bridge/scan_strategy.py
 @@ -0,0 +1,53 @@
@@ -84,12 +84,12 @@ index 0000000..8ecb754
 +    request = DecisionRequest(state=state, questions=(DecisionQuestion(
 +        key="strategy", kind="choice", instructions="Choose one A4 scanner preset. Prioritize lost overlap, then unstable motion, then low or near OCR quality.",
 +        options=PRESETS),))
-+    _next = time.monotonic() + 12
++    _next = time.monotonic() + 1.5
 +    result = TypeSafeJevProvider(timeout_seconds=3, retry=RetryPolicy(max_retries=0)).decide(request)
 +    choice = result.answers["strategy"].choice
 +    if choice not in dict(PRESETS):
 +        raise ValueError("unknown preset")
-+    return {"preset": choice, "cost": round(result.usage.cost_usd, 9)}
++    return {"preset": choice, "cost": round(result.usage.cost_usd, 9) if result.usage.input_tokens else None}
 diff --git a/meet_bridge/test_scan_strategy.py b/meet_bridge/test_scan_strategy.py
 new file mode 100644
 index 0000000..09100b2
