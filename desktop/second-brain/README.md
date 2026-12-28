@@ -141,3 +141,13 @@ In „Durchziehen“ und „Übersicht & Details“ einen Jev-Modus wählen und 
 - Bild + OCR ergänzt bis zu acht Zeilen aus demselben Ausschnitt. Bei gemeldetem Widerspruch bleibt der A4-Block zur Prüfung offen. Jev kann Text weder ersetzen noch seine OCR-Konfidenz erhöhen.
 
 Der Live-Bildmodus nutzt die lokale Dokumenten-Bridge mit scan_vision.py. Jev erhält eine Auswahlfrage zur Lesbarkeit und bei Bedarf eine zweite zum exakten Textvergleich einschließlich Zahlen und Satzzeichen. Identische Bilddaten werden pro Blatt und Modus dedupliziert. Frühestens alle drei Sekunden startet ein Bildversuch. Das Budget zählt auch fehlgeschlagene Versuche. Verbrauch und Hochrechnung beruhen auf den von TypeSafe gemeldeten Tokens und den im Anbieteradapter hinterlegten Preisen.
+
+### Nahaufnahmen und Bewegung ab v32
+
+In „Übersicht & Details“ zeigt die Anzeige neben dem Zoom die verfeinerte Fläche, die Zahl der Kachelupdates und die Zahl der erneuten Blockprüfungen. Auch bei gleichbleibender Fläche können vorhandene Kacheln bessere Details erhalten. Die Fläche beschreibt den Bildaufbau. Ob Text lesbar ist, zeigt der OCR-Zielwert gesondert.
+
+Die Detailkarte prüft 14 × 18 Teilflächen. Der Vergleich der Druckmerkmale gleicht Änderungen von Helligkeit und Kontrast aus. Auf gleicher Seitenskala bewertet der Scanner die feinen Kanten im Verhältnis zu breiteren Kanten. Eine dunklere, schärfere Nahaufnahme kann eine helle Übersicht ersetzen. Für die Blockerkennung wird die Beleuchtung auf einer Arbeitskopie ausgeglichen. In sehr dunklen, verwischten oder strukturlosen Feldern fehlen weiterhin verlässliche Bezugspunkte.
+
+Die Kamera nutzt nach Möglichkeit neue Videoframes direkt. Eine kurze Bewegungsvorhersage, dichter liegende Bezugspunkte im Nahbereich und mehrere Suchpositionen helfen nach Sprüngen. Die ursprüngliche Übersicht bleibt die Referenz. Bei verlorener Position weiter überlappende Schrift oder die Übersicht zeigen. Die lokale OCR kann währenddessen mit der gespeicherten Karte weiterarbeiten.
+
+Die Tests in test/atlas-motion.test.js prüfen abrupte Positionswechsel, Zoom, leere Bilder und die Schärfe bei unterschiedlicher Helligkeit. Der Firefox-Test atlas-fixture dimmt die Nahaufnahmen ab 1,8-fachem Zoom auf 58 Prozent. Die Diagnose nearUpdates zählt übernommene Teilflächen bei mindestens zweifachem Zoom einschließlich mehrmaliger Verbesserungen derselben Stelle.
