@@ -1,0 +1,328 @@
+diff --git a/frontend/src/app/features/machine/machine-avatar-artwork.ts b/frontend/src/app/features/machine/machine-avatar-artwork.ts
+index 907709e..33567ea 100644
+--- a/frontend/src/app/features/machine/machine-avatar-artwork.ts
++++ b/frontend/src/app/features/machine/machine-avatar-artwork.ts
+@@ -1,13 +1,30 @@
+ import type { DecodedFramePosition } from "./machine-video-frame-clock";
+
+-/** Code-native labels remain outside caller image pixels and cannot be omitted. */
++// Full frame only for these fixed studio loops. Other clips retain all provenance marks.
++const trioLoops = new Set([
++  "8163094753651a815a7577e91fdfda76cfcd0889e105fef980cd46de300e8747",
++  "5d0ec62d15c9d9e1bf7199ad94c8a9a760a64be788274c87c0ae348d142c7061",
++  "bc8190c3654efb34a4574dd99d4a30039afc4b865f15ac29114ea2837c227177",
++]);
++export function isTrioLoop(clip: {sha256:string; classification:string; originKind:string}): boolean {
++  return clip.originKind === "generated" && clip.classification === "synthetic" && trioLoops.has(clip.sha256);
++}
++
+ export interface MachineAvatarArtwork {
++  readonly trioLoop?: boolean;
+   draw(drawing: CanvasRenderingContext2D): void;
+   close(): void;
+   mediaTiming?(): DecodedFramePosition | null;
+ }
+
+ export function drawAvatar(drawing: CanvasRenderingContext2D, sequence: number, artwork?: MachineAvatarArtwork): void {
++  const stage = (window as Window & { trioStage?: { draw(ctx: CanvasRenderingContext2D): void } }).trioStage;
++  const wide = artwork?.trioLoop && stage;
++  const w = wide ? 640 : 256, h = wide ? 360 : 256;
++  if (drawing.canvas.width !== w || drawing.canvas.height !== h) {
++    drawing.canvas.width = w; drawing.canvas.height = h;
++  }
++  if (wide) { wide.draw(drawing); return; }
+   drawing.fillStyle = "#102638"; drawing.fillRect(0, 0, 256, 256);
+   if (artwork) artwork.draw(drawing);
+   else {
+@@ -17,6 +34,7 @@ export function drawAvatar(drawing: CanvasRenderingContext2D, sequence: number,
+     drawing.fillRect(99, 94, 12, 12); drawing.fillRect(145, 94, 12, 12);
+     drawing.fillRect(108, 125, 40, 5);
+   }
++  if (artwork?.trioLoop) return;
+   drawing.fillStyle = "#ffffff"; drawing.textAlign = "center";
+   drawing.font = "bold 20px sans-serif"; drawing.fillText("ANANTA", 128, 30);
+   // Large fixed marks survive the normal 64px camera thumbnail beside screen.
+diff --git a/frontend/src/app/features/machine/machine-avatar-source.ts b/frontend/src/app/features/machine/machine-avatar-source.ts
+index 0fad4b6..30942bc 100644
+--- a/frontend/src/app/features/machine/machine-avatar-source.ts
++++ b/frontend/src/app/features/machine/machine-avatar-source.ts
+@@ -3,6 +3,7 @@ export interface MachineAvatarAuthority {
+   sourceId: string; sessionId: string; leaseGeneration: number; membershipEpoch: number; expiresAt: number;
+ }
+ export interface MachineAvatarSurface {
++  readonly trio?: boolean;
+   ready(): boolean;
+   diagnostics?(): Record<string, unknown>;
+   frame(sequence: number): void;
+@@ -17,7 +18,7 @@ interface AvatarPorts {
+ }
+ export interface MachineAvatarReceipt {
+   schema: "ananta.meet-avatar-source.v1"; profile: MachineAvatarProfile;
+-  generation: number; width: 256; height: 256; fps: 5 | 40; heartbeatMs: 2500; expiresAt: number;
++  generation: number; width: 256 | 640; height: 256 | 360; fps: 5 | 15 | 40; heartbeatMs: 2500; expiresAt: number;
+ }
+ const ACTIVATION_MS = 120_000;
+ const SETUP_MS = 110_000;
+@@ -117,7 +118,7 @@ export class MachineAvatarSource {
+         this.state = "open"; this.protectionLostAt = 0;
+         // The controller only receives its generation after setup succeeds.
+         this.controllerUntil = now + 2500;
+-        clearInterval(this.timer); this.timer = setInterval(() => this.tick(), this.profile === "persona-sequence-v1" ? 25 : 100);
++        clearInterval(this.timer); this.timer = setInterval(() => this.tick(), this.surface?.trio ? 33 : this.profile === "persona-sequence-v1" ? 25 : 100);
+         this.render(now);
+         return;
+       }
+@@ -139,14 +140,14 @@ export class MachineAvatarSource {
+
+   /** Paces frames and hands out the one-shot receipt; a released generation has none. */
+   private render(now: number): void {
+-    if (!this.frames || now - this.lastFrame >= (this.profile === "persona-sequence-v1" ? 25 : 200)) {
++    if (!this.frames || now - this.lastFrame >= (this.surface?.trio ? 64 : this.profile === "persona-sequence-v1" ? 25 : 200)) {
+       this.surface!.frame(++this.frames); this.lastFrame = now;
+     }
+     const pending = this.pending;
+     if (!pending) return;
+     this.pending = undefined;
+     pending.resolve({ schema: "ananta.meet-avatar-source.v1", profile: this.profile, generation: this.generation,
+-      width: 256, height: 256, fps: this.profile === "persona-sequence-v1" ? 40 : 5,
++      width: this.surface?.trio ? 640 : 256, height: this.surface?.trio ? 360 : 256, fps: this.surface?.trio ? 15 : this.profile === "persona-sequence-v1" ? 40 : 5,
+       heartbeatMs: 2500, expiresAt: this.expiresAt });
+   }
+
+diff --git a/frontend/src/app/features/machine/machine-avatar-surface.ts b/frontend/src/app/features/machine/machine-avatar-surface.ts
+index e697eeb..b926a2a 100644
+--- a/frontend/src/app/features/machine/machine-avatar-surface.ts
++++ b/frontend/src/app/features/machine/machine-avatar-surface.ts
+@@ -86,7 +86,7 @@ export class MachineAvatarSurfaceFactory {
+         mediaPosition: mediaPosition() !== null,
+       });
+       const ready = () => Object.values(readyParts()).every(Boolean);
+-      return { ready, diagnostics: readyParts, frame: sequence => {
++      return { trio: artwork?.trioLoop, ready, diagnostics: readyParts, frame: sequence => {
+         if (!ready()) throw new Error("meet_avatar_not_ready");
+         const position = mediaPosition();
+         if (position === null) throw new Error("meet_avatar_not_ready");
+diff --git a/frontend/src/app/features/machine/machine-avatar-video-decoder.ts b/frontend/src/app/features/machine/machine-avatar-video-decoder.ts
+index e907ae2..ac19e24 100644
+--- a/frontend/src/app/features/machine/machine-avatar-video-decoder.ts
++++ b/frontend/src/app/features/machine/machine-avatar-video-decoder.ts
+@@ -1,3 +1,4 @@
++import { isTrioLoop } from "./machine-avatar-artwork";
+ import { AvatarVideoContent } from "./machine-avatar-video-contract";
+ import { observeOwnedVideoFrames, VideoFrameClock, DecodedFramePosition } from "./machine-video-frame-clock";
+
+@@ -45,7 +46,8 @@ export function decodeAvatarVideo(content: AvatarVideoContent, timed = false): A
+       errorCode: video.error ? video.error.code : 0, expectingLoop: content.repeatMode === "loop", frames: content.frames });
+     return { settled, ready, diagnostics, ...(frameClock ? { timing: () => frameClock!.read() } : {}), draw: drawing => {
+       if (!ready()) throw new Error("meet_avatar_video_not_ready");
+-      drawing.drawImage(video, 64, 40, 128, 128);
++      if (isTrioLoop(content)) drawing.drawImage(video, 0, 0, 256, 256);
++      else drawing.drawImage(video, 64, 40, 128, 128);
+     }, close };
+   } catch (error) { close(); throw error; }
+ }
+diff --git a/frontend/src/app/features/machine/machine-avatar-video.ts b/frontend/src/app/features/machine/machine-avatar-video.ts
+index 49d8795..2908678 100644
+--- a/frontend/src/app/features/machine/machine-avatar-video.ts
++++ b/frontend/src/app/features/machine/machine-avatar-video.ts
+@@ -1,4 +1,4 @@
+-import { MachineAvatarArtwork } from "./machine-avatar-artwork";
++import { isTrioLoop, MachineAvatarArtwork } from "./machine-avatar-artwork";
+ import { MachineAvatarSurface } from "./machine-avatar-source";
+ import { AvatarVideoContent, parseAvatarVideo } from "./machine-avatar-video-contract";
+ import { AvatarVideoDecoder, decodeAvatarVideo } from "./machine-avatar-video-decoder";
+@@ -67,11 +67,13 @@ export class MachineAvatarVideoLoader {
+           try { check(); } catch { return false; }
+           if (!decoder?.ready()) return false;
+           const owned = decoder;
+-          surface = this.ports.create({ ...(timed ? { mediaTiming: () => {
++          const trioLoop = isTrioLoop(content);
++          surface = this.ports.create({ trioLoop, ...(timed ? { mediaTiming: () => {
+             if (!owned.timing) throw new Error("meet_avatar_video_timing_unsupported");
+             return owned.timing();
+           } } : {}), draw: drawing => {
+             check(); owned.draw(drawing);
++            if (trioLoop) return;
+             drawing.fillStyle = "#ffffff"; drawing.font = "10px sans-serif"; drawing.textAlign = "center";
+             drawing.fillText(content.classification === "production" ? "IMPORTED" : content.classification === "test_only" ? "TEST" : "SYNTH", 128, 183);
+           }, close: () => owned.close() });
+diff --git a/frontend/src/app/features/machine/machine-page.component.ts b/frontend/src/app/features/machine/machine-page.component.ts
+index 1feb83f..d75cf89 100644
+--- a/frontend/src/app/features/machine/machine-page.component.ts
++++ b/frontend/src/app/features/machine/machine-page.component.ts
+@@ -62,6 +62,7 @@ export class MachinePageComponent implements OnDestroy {
+     cleanupFailed: () => this.session.error.set("machine_cleanup_failed"),
+   });
+   private readonly api = {
++    welcomeToStage: () => this.session.joined() ? this.mesh.welcomeToStage() : 0,
+     join: (roomId: string, grant: string) => this.lifecycle.join(roomId, grant),
+     renew: (grant: string) => this.session.renewMachine(grant),
+     capabilities: () => Object.freeze({ schema: "ananta.meet-capabilities.v1", publication: "mp4-v1",
+diff --git a/frontend/src/app/features/room/room-page.component.html b/frontend/src/app/features/room/room-page.component.html
+index d01eb23..178f9d8 100644
+--- a/frontend/src/app/features/room/room-page.component.html
++++ b/frontend/src/app/features/room/room-page.component.html
+@@ -1,3 +1,11 @@
++@if(session.joined() && jungle()){
++  <div class="jungle-stage" role="dialog" aria-label="Anantas 3D-Welt" (keydown.escape)="closeJungle()">
++    @if(jungleCamera(); as camera) {
++      <video id="jungle-video" autoplay playsinline muted [appMediaStream]="camera.stream"></video>
++    } @else {<p>Warte auf Anantas 3D-Bühne …</p>}
++    <button autofocus class="button primary" (click)="closeJungle()">Zurück zum Raum</button>
++  </div>
++}
+ <div class="app-frame" [class.has-session-dock]="session.joined() && activeSection() !== 'live'">
+   <header class="topbar">
+     <button class="brand" type="button" (click)="show('rooms')" aria-label="Zur Raumübersicht">
+@@ -530,7 +538,7 @@
+               <span class="feature-icon violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 01-4 4H8l-5 3V7a4 4 0 014-4h10a4 4 0 014 4z"/></svg></span>
+               <div><p class="eyebrow">DataChannel</p><h2>Raumchat</h2></div>
+             </div>
+-            <app-room-chat-log id="chat-log" class="chat-log" aria-live="polite" [entries]="mesh.chat()" />
++            <app-room-chat-log [room]="session.roomId()" (stage)="jungle.set(true)" id="chat-log" class="chat-log" aria-live="polite" [entries]="mesh.chat()" />
+             <form id="chat-form" class="chat-form" (submit)="$event.preventDefault(); sendChat()">
+               <input id="chat-message" maxlength="2000" autocomplete="off" placeholder="Nachricht oder CodeCompass-Link…" [disabled]="!session.joined()" [ngModel]="chatInput()" (ngModelChange)="chatInput.set($event)" name="chatMessage">
+               <button class="send-button" type="submit" [disabled]="!session.joined() || !chatInput().trim()" aria-label="Nachricht senden">↑</button>
+@@ -627,7 +635,7 @@
+           <div><button class="back-link" type="button" (click)="show('live')">← Zum Live-Raum</button><p class="eyebrow">DataChannel</p><h1>Raumchat</h1><p>Nachrichten laufen direkt und verschlüsselt zwischen den verbundenen Browsern.</p></div>
+         </section>
+         <section class="surface chat-page">
+-          <app-room-chat-log id="chat-log" class="chat-log expanded" aria-live="polite" [entries]="mesh.chat()" [showEmpty]="true" />
++          <app-room-chat-log [room]="session.roomId()" (stage)="jungle.set(true)" id="chat-log" class="chat-log expanded" aria-live="polite" [entries]="mesh.chat()" [showEmpty]="true" />
+           <form id="chat-form" class="chat-form large" (submit)="$event.preventDefault(); sendChat()">
+             <input id="chat-message" maxlength="2000" autocomplete="off" placeholder="Nachricht oder CodeCompass-Link an alle Peers" [disabled]="!session.joined()" [ngModel]="chatInput()" (ngModelChange)="chatInput.set($event)" name="chatMessage">
+             <button class="button primary" type="submit" [disabled]="!session.joined() || !chatInput().trim()">Senden</button>
+diff --git a/frontend/src/app/features/room/room-page.component.ts b/frontend/src/app/features/room/room-page.component.ts
+index e54bff8..f1c117a 100644
+--- a/frontend/src/app/features/room/room-page.component.ts
++++ b/frontend/src/app/features/room/room-page.component.ts
+@@ -105,6 +105,7 @@ type AppSection = "rooms" | "live" | "broadcast" | "captions" | "analysis" | "ch
+   ],
+   changeDetection: ChangeDetectionStrategy.OnPush,
+   templateUrl: "./room-page.component.html",
++  styles: [`.jungle-stage{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:#041e22;color:white}.jungle-stage video{width:100%;height:100dvh;object-fit:contain}.jungle-stage button{position:absolute;right:18px;top:16px;border-radius:20px}`],
+   providers: [
+     BroadcastCoordinatorService,
+     BroadcastDeliveryCapabilityService,
+@@ -129,6 +130,13 @@ export class RoomPageComponent implements OnInit, OnDestroy {
+   readonly pageError = signal("");
+   readonly notice = signal("");
+   readonly activeSection = signal<AppSection>("rooms");
++  readonly jungle = signal(location.hash==="#ananta-3d");
++  readonly jungleCamera = computed(() => this.mesh.remoteMedia().find(m =>
++    m.source==="camera" && m.kind==="video" && m.peerId===this.mesh.stageHost() && this.mesh.machineReceive.isMachine(m.peerId)));
++  closeJungle() {
++    this.jungle.set(false);
++    if(location.hash==="#ananta-3d")history.replaceState(null,"",location.pathname+location.search);
++  }
+   readonly stageViewMode = signal<"media" | "whiteboard">("media");
+   readonly roomInput = signal("");
+   readonly nameInput = signal(sessionStorage.getItem("webrtc-display-name") || "");
+@@ -401,7 +409,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
+
+   async leave(): Promise<void> {
+     await this.resetBroadcastPreflight();
+-    this.stage.reset();
++    this.closeJungle(); this.stage.reset();
+     this.captions.stop();
+     this.media.stopAll();
+     this.session.leave();
+@@ -412,7 +420,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
+
+   async logout(): Promise<void> {
+     await this.resetBroadcastPreflight();
+-    this.stage.reset();
++    this.closeJungle(); this.stage.reset();
+     this.captions.stop();
+     this.media.stopAll();
+     this.session.leave();
+diff --git a/frontend/src/app/shared/room-chat-log.component.ts b/frontend/src/app/shared/room-chat-log.component.ts
+index f21e570..e560905 100644
+--- a/frontend/src/app/shared/room-chat-log.component.ts
++++ b/frontend/src/app/shared/room-chat-log.component.ts
+@@ -1,4 +1,4 @@
+-import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
++import { ChangeDetectionStrategy, Component, Input, Output, EventEmitter } from "@angular/core";
+ import { codecompassRoomLink } from "./codecompass-room-link";
+
+ /** Display data only. Membership classification is owned by PeerMeshService. */
+@@ -27,7 +27,10 @@ export function chatReplyReference(entry: RoomChatEntry): boolean {
+         @if (isMachine(entry)) { <span class="chat-kind" title="Nachricht eines als Maschine zugelassenen Teilnehmers">KI-Nachricht</span> }
+         @if (hasReply(entry)) { <span class="chat-reference" title="Vom Absender angegebener Bezug auf einen Chatbeitrag; keine Bestätigung der inhaltlichen Verarbeitung">Antwort</span> }
+       </div>
+-      @if (!entry.system && !isMachine(entry) && roomLink(entry.text); as link) {
++      @if (isMachine(entry) && room && entry.text === welcome()) {
++        <span>Willkommen bei Ananta! 🌿</span>
++        <a class="button primary" [href]="stageLink()" (click)="enter($event)">Zur 3D-Welt am Wasserfall →</a>
++      } @else if (!entry.system && !isMachine(entry) && roomLink(entry.text); as link) {
+         <a [href]="link" target="_blank" rel="noopener noreferrer">CodeCompass-Beispiel öffnen ↗</a>
+         <small>{{ entry.text }}</small>
+       } @else { <span>{{ entry.text }}</span> }
+@@ -43,6 +46,14 @@ export function chatReplyReference(entry: RoomChatEntry): boolean {
+ export class RoomChatLogComponent {
+   @Input() entries: readonly RoomChatEntry[] = [];
+   @Input() showEmpty = false;
++  @Input() room = "";
++  @Output() stage = new EventEmitter<void>();
++  stageLink() {return location.origin+"/?room="+encodeURIComponent(this.room)+"&mode=room#ananta-3d";}
++  welcome() {return "Willkommen bei Ananta! 🌿 Zur 3D-Welt am Wasserfall: "+this.stageLink();}
++  enter(e:MouseEvent) {
++    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
++    e.preventDefault(); this.stage.emit();
++  }
+   readonly isMachine = machineChatMessage;
+   readonly hasReply = chatReplyReference;
+   readonly roomLink = codecompassRoomLink;
+diff --git a/frontend/src/app/webrtc/peer-mesh.service.ts b/frontend/src/app/webrtc/peer-mesh.service.ts
+index 71b5e4e..af417fa 100644
+--- a/frontend/src/app/webrtc/peer-mesh.service.ts
++++ b/frontend/src/app/webrtc/peer-mesh.service.ts
+@@ -210,6 +210,7 @@ export class PeerMeshService {
+   readonly machineReceive = new MachineReceiveGate(() => {
+     this.refreshMachineReceiveKeys();
+   });
++  readonly stageHost = signal("");
+   readonly remoteMedia = signal<readonly RemoteMediaView[]>([]);
+   readonly participantCount = signal(0);
+   readonly chat = signal<readonly ChatEntry[]>([]);
+@@ -952,6 +953,23 @@ export class PeerMeshService {
+     this.refreshAnalysisContext();
+   }
+
++  private readonly welcomed = new WeakSet<RTCDataChannel>();
++  welcomeToStage(): number {
++    if (!this.machineReceive.isMachine(this.ownId) || !this.machineReceive.supports(this.ownId,"chat.send")
++        || !/^room-[a-f0-9]{18}$/.test(this.roomId) || this.membershipEpoch() < 1) return 0;
++    const text = "Willkommen bei Ananta! 🌿 Zur 3D-Welt am Wasserfall: " + location.origin +
++      "/?room=" + this.roomId + "&mode=room#ananta-3d";
++    let count=0;
++    for (const peer of this.peers.values()) {
++      const c=peer.channels.get("chat");
++      if (!c || this.machineReceive.isMachine(peer.id) || this.welcomed.has(c)
++          || c.readyState!=="open" || c.bufferedAmount>=CHAT_BUFFER_LIMIT) continue;
++      const message=createMachinePeerChat(text,this.roomId,this.membershipEpoch());
++      try { c.send(JSON.stringify(message)); this.welcomed.add(c); count++; } catch { /* Retry only unqueued greetings. */ }
++    }
++    return count;
++  }
++
+   sendChat(text: string): void {
+     if (this.machineReceive.isMachine(this.ownId) && !this.machineReceive.supports(this.ownId, "chat.send")) return;
+     const value = text.trim();
+@@ -1059,6 +1077,7 @@ export class PeerMeshService {
+   }
+
+   clearChatHistory(): void {
++    this.stageHost.set("");
+     this.chat.set([]);
+   }
+
+@@ -1615,6 +1634,8 @@ export class PeerMeshService {
+         if (!this.machineReceive.chatAllowed(this.ownId, peer.id)) return;
+         const modern = this.machineChatIngress.accept(data, peer.id, this.machineReceive.isMachine(peer.id), this.roomId, this.membershipEpoch());
+         if (modern) {
++          if (modern.senderKind === "machine" && modern.text === "Willkommen bei Ananta! 🌿 Zur 3D-Welt am Wasserfall: " + location.origin +
++              "/?room=" + this.roomId + "&mode=room#ananta-3d") this.stageHost.set(peer.id);
+           this.addChat(peer.name, modern.text, false, { messageId: modern.messageId, replyTo: modern.replyTo, machine: modern.senderKind === "machine" });
+           for (const subscriber of this.machineChatSubscribers) {
+             try { subscriber(modern); } catch { /* Endpoint failure must not disable peer transport. */ }

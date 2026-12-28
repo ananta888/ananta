@@ -14,13 +14,32 @@ Erfordert die separat installierte persönliche Meet-Bridge in Ubuntu unter `~/P
 
 ### Eigener Teilnehmer und Freigabe
 
-**Mit Avatar beitreten** startet für die gewählte, gekoppelte Schlange eine eigene KI-Sitzung mit animiertem WebRTC-Video. Der Server vergibt den KI-Namen. Das Video zeigt den individuellen Namen. `--meet-avatar` startet Anantas Beitritt direkt. Kamera und Mikrofon bleiben aus.
+**Mit Avatar beitreten** startet für die gewählte, gekoppelte Schlange eine eigene KI-Sitzung mit animiertem WebRTC-Video. Der Server vergibt den KI-Namen. Die Teilnehmerliste behält die KI-Kennzeichnung. Die Videokachel zeigt die Three.js-Welt ohne weitere Beschriftung. `--meet-avatar` startet Anantas Beitritt direkt. Kamera und Mikrofon bleiben aus.
 
 - **Arbeitsstatus und Aufgabentitel teilen** zeigt den aktuellen Modus oder eine Tätigkeit wie „Bearbeitet Anfrage“. Optional vorher einen kurzen öffentlichen Aufgabentitel eingeben. Chatverlauf, RAG-Dokumente und Modellantworten werden dafür nicht ausgelesen.
 - **Live-Sichtfeld teilen** setzt eine laufende Live-Unterstützung voraus. Zuerst Modell, Ausschnitt und Intervall wählen, Live starten und die Raumwahl wieder öffnen. Die Auswahl kann den **ganzen Monitor** umfassen. Nach dem Schließen der Einstellungen sehen alle Teilnehmer das nächste Live-Bild. Auch bei lokalem Modell verlässt dieses Bild den Rechner. Es gibt keine zusätzliche Aufnahme oder Modellanfrage. Das jeweilige Bild bleibt bis zum nächsten Intervall sichtbar. Während der Aufnahme-Pause wird es aus der Freigabe entfernt.
 - Beide Schalter starten aus. Zusammen ergeben sie eine zweite Videospur mit Bild und Statuszeile. **Live stoppen** beendet die Bildfreigabe. Ein separat freigegebener Arbeitsstatus bleibt aktiv. **Meet verlassen** beendet beide Spuren. Bei Ablauf der Anmeldung erneut anmelden und manuell beitreten.
 
-Voraussetzungen in Ubuntu sind die Meet-Bridge, die lokale Hub-Datenbank, Python mit Pillow und Hub-Abhängigkeiten, FFmpeg mit libx264, DejaVu Sans und Node mit Playwright und Chromium. Die private Betreiberdatei `~/.local/state/ananta/trio/meet-publisher.json` (0600) enthält die Pfade `bridge`, `modules` und `key` (Verweis auf den Hub-Signaturschlüssel), `kid`, `issuer`, `tenant`, `project`, `principal`, den Kontobezug `owner`, die feste private Raum-ID `room`, die Liste `roles` und das boolesche Recht `screen`. Das Projekt benötigt serverseitig `avatar.publish` sowie für beide optionalen Freigaben `screen.publish`. Pro Rolle wird nur eine Sitzung zugelassen. Zugangsdaten und Bilddaten gehören nicht ins Repository.
+### Dschungelwelt und Sprache
+
+- Ananta begrüßt neu verbundene Personen einmal je offenem Chatkanal. Der Link **Zur 3D-Welt am Wasserfall** vergrößert die laufende WebRTC-Kamera im gleichen Raum. Der Link enthält nur die Raum-ID. Die normale Anmeldung und Raumprüfung bleiben erforderlich. Die Welt wird im Maschinenclient gerendert. Zuschauer erhalten das Live-Bild und den Raumton. Sie steuern keine eigene Kamera in der Szene.
+- Über **3D-Bühne** ein Modell wählen, drehen, vergrößern und erklären lassen. Unterstützt werden Atom, DNA, Würfel, Kugel, Pyramide und Torus. Beispiel für den Chat oder Sprachdialog ist „Zeige mir ein Atom und erkläre den Kern“.
+- **Ananta wählt Gäste automatisch** lässt das Chatmodell über Luna, Infinity, beide oder keinen Gast entscheiden. Bei fehlender Kennzeichnung werden Schlüsselwörter ausgewertet. Für die manuelle Wahl die Automatik ausschalten und **Trio holen** wählen. Die Gäste sind Figuren in derselben Videokachel. Separate Teilnehmer können über ihre eigene Raumkopplung beitreten.
+- **Sprachdialog** öffnet das lokale Mikrofon. Eine kurze Pause startet die Offline-Erkennung durch Whisper. Der Text geht an das ausgewählte Chatmodell. Die Windows-Stimme antwortet, danach hört die Schlange wieder zu. **Stopp** schließt das Mikrofon. Die Installation nutzt die Python-Umgebungen des bisherigen Sprachdienstes. Bei installiertem whisper.cpp und Large-v3-Turbo Q5 wird der kurze Kontext verwendet, sonst faster-whisper. Zum Testen ohne Mikrofon unterstützt live_voice.py den Aufruf mit ananta --test.
+- **Gesprochene Antworten im Raum** gibt synthetische Sprache und Sprechblasen für alle frei. Bei automatischer Einladung wird Anantas öffentliche Antwort an die Gäste weitergegeben. Für eine separate Runde zuerst den Sprachdialog stoppen, ein gemeinsames Thema eingeben und **Gespräch starten** wählen. Dabei werden nur das Thema, das ausgewählte Objekt und der Verlauf dieser Runde verwendet.
+- **Sichtfeld als 3D-Hintergrund** nutzt das ausdrücklich freigegebene Live-Bild direkt hinter den Figuren. Bei geöffnetem Chat oder Menü pausiert die Bildaufnahme. Eine gesprochene Frage wie „Was siehst du?“ sendet den aktuellen Ausschnitt an das lokale Bildmodell, sofern ein freigegebenes Bild vorliegt.
+
+### Installation der Bühne
+
+Die Datei meet-trio.patch ist der zum Stand d642364 des separaten Meet-Projekts gehörende Quellpatch. Im Meet-Checkout mit git apply --ignore-space-change anwenden und die Angular-App neu bauen. Alte gehashte Dateien für laufende Sitzungen verfügbar halten. Nur die drei geprüften Clip-Hashes aktivieren das neue Format. Bei neuen Clips die Hashliste im Meet-Renderer synchronisieren.
+
+Den Szenencode aus diesem Verzeichnis mit Three.js 0.186.1 und esbuild zu einem lokalen Skript bündeln. NODE_PATH muss auf das node_modules-Verzeichnis mit three zeigen. Das Ziel ist eine private Datei des Ubuntu-Benutzers.
+
+```sh
+esbuild trio-stage.js --bundle --minify --outfile="$HOME/.local/state/ananta/trio/stage.js"
+```
+
+Voraussetzungen in Ubuntu sind die Meet-Bridge, die lokale Hub-Datenbank, Python mit Pillow und Hub-Abhängigkeiten, die gebaute Bühne und Node mit Playwright und Chromium. Die private Betreiberdatei `~/.local/state/ananta/trio/meet-publisher.json` (0600) enthält die Pfade `bridge`, `modules` und `key` (Verweis auf den Hub-Signaturschlüssel), `kid`, `issuer`, `tenant`, `project`, `principal`, den Kontobezug `owner`, die feste private Raum-ID `room`, die Liste `roles` und die booleschen Rechte `screen`, `speech` und `welcome`. Das Projekt benötigt serverseitig `avatar.publish` sowie für beide optionalen Freigaben `screen.publish`. Für den optionalen Raumton ist zusätzlich `speech.publish` nötig, für Anantas Begrüßung `chat.send`. Es ist kein Lesezugriff auf Chat oder Mikrofone anderer Personen erforderlich. Pro Rolle wird nur eine Sitzung zugelassen. Zugangsdaten und Bilddaten gehören nicht ins Repository.
 
 
 ## Bewegung und Live-Modell pro Schlange

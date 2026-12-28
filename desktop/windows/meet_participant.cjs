@@ -5,6 +5,8 @@ const {createInterface} = require('node:readline');
 const {setTimeout: delay} = require('node:timers/promises');
 const url = 'https://webrtc.ananta.de/machine';
 const lines = createInterface({input: process.stdin});
+const play = require('./trio-speech.cjs');
+let caption={}, scene = {}, speechId, speaking = false;
 let browser, page, lastAuth = Date.now(), renewal, frame, stopping = false;
 function report(state, fields = {}) {
   process.stdout.write(JSON.stringify({state, ...fields}) + '\n');
@@ -29,11 +31,20 @@ lines.on('line', line => {
   });
   if (cmd.op === 'authorized') lastAuth = Date.now();
   if (cmd.op === 'renew') renewal = cmd.grant;
-  if (cmd.op === 'frame') frame = {jpeg: cmd.jpeg, at: Date.now()};
+  if (cmd.op === 'frame') frame = {jpeg: cmd.jpeg, background:cmd.background, at: Date.now()};
   if (cmd.op === 'clear') frame = null;
+  if (cmd.op === 'scene') scene = cmd;
+  if (speechId && page.url()===url && ['speech','silence'].includes(cmd.op)) {
+    if (cmd.op==='speech' && speaking) return;
+    speaking = cmd.op==='speech';
+    caption=speaking?{speaker:cmd.speaker,words:cmd.words}:{};
+    page.evaluate(play,[speechId,cmd.pcm]).then(()=> {
+      if (cmd.pcm) report('voiceDone');
+    }).catch(()=>report('voiceFailed')).finally(()=>{speaking=false;});
+  }
 });
 
-async function publish({room, grant, session, clip, screen}) {
+async function publish({room, grant, session, clip, screen, role, speech, welcome}) {
   browser = await chromium.launch({headless:true, args:['--autoplay-policy=no-user-gesture-required']});
   page = await browser.newPage({permissions:[]});
   await page.addInitScript(() => {
@@ -52,10 +63,13 @@ async function publish({room, grant, session, clip, screen}) {
       return {sent, acknowledged};
     };
   });
+  await page.addInitScript({path:require('node:path').join(require('node:os').homedir(),'.local/state/ananta/trio/stage.js')});
   await page.goto(url, {waitUntil:'domcontentloaded', timeout:15000});
   await page.waitForFunction(() => !!window.anantaMachine, null, {timeout:8000});
   if (page.url() !== url) throw Error('origin');
   await page.evaluate(([r,g]) => window.anantaMachine.join(r,g), [room,grant]);
+  await page.evaluate(r=>{window.trioStage=window.createTrioStage(r)},role);
+  if (speech) speechId=session;
   let retries = 0;
   while (!stopping && page.url() === url) {
     if (renewal) {
@@ -68,6 +82,7 @@ async function publish({room, grant, session, clip, screen}) {
       return {joined:m.status().joined, peers:m.status().peers, avatar:m.avatar.status().state};
     });
     if (!status.joined) throw Error('meet_disconnected');
+    if (welcome && status.peers>1) await page.evaluate(()=>window.anantaMachine.welcomeToStage?.());
     if (status.peers < 2) {
       // The room has no receiver for encrypted media yet. Keep the lease, not an old frame.
       frame = null;
@@ -75,7 +90,7 @@ async function publish({room, grant, session, clip, screen}) {
         window.anantaMachine.screen?.close();
         window.anantaMachine.avatar.close();
       });
-      report('joined', {peers:status.peers, frames:0, sharing:false, screen});
+      report('joined', {peers:status.peers, frames:0, sharing:false, screen, speech:false});
       retries = 0;
       await delay(500);
       continue;
@@ -90,11 +105,15 @@ async function publish({room, grant, session, clip, screen}) {
       }
     }
     const jpeg = screen && frame && Date.now()-frame.at < 1600 ? frame.jpeg : null;
-    const info = await page.evaluate(async ([id,jpeg]) => {
+    const info = await page.evaluate(async ([id,jpeg,backdrop,choice]) => {
       const m = window.anantaMachine, a = m.avatar.status(), s = m.screen;
       m.avatar.pulse(a.generation);
       let sharing = false;
-      if (jpeg) {
+      const stage=window.trioStage;
+      stage.set({...choice,angle:(choice.angle||0)*Math.PI/180,zoom:(choice.zoom||100)/100,
+        talking:m.speech.status().state==='open'});
+      await stage.backdrop(backdrop ? jpeg : null);
+      if (jpeg && !backdrop) {
         try {
           if (!s.status().open) s.open('screen:'+id);
           const {generation,sequence} = s.status();
@@ -102,11 +121,11 @@ async function publish({room, grant, session, clip, screen}) {
           sharing = true;
         } catch { s.close(); }
       } else if (s?.status().open) s.close();
-      return {peers:m.status().peers, frames:a.frames, sharing, ...await window.videoStats()};
-    }, [session,jpeg]);
+      return {peers:m.status().peers, frames:a.frames, sharing:sharing||Boolean(backdrop&&jpeg), ...await window.videoStats()};
+    }, [session,jpeg,!!frame?.background,{...scene,...caption}]);
     retries = 0;
-    report('joined', {...info, screen});
-    await delay(450);
+    report('joined', {...info, screen, speech});
+    await delay(340);
   }
   await stop();
 }

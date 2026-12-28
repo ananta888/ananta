@@ -51,6 +51,7 @@ partial class Trio
             row.Children.Add(
                 Chip("Diktieren", () => Speak(true, analysis), "Whisper auf Deutsch · maximal 45 Sekunden"));
             row.Children.Add(Chip("Vorlesen", () => Speak(false, analysis), "Letzte Antwort · " + speakerNames[id]));
+            if (!analysis) row.Children.Add(MicButton());
             return row;
         }
         void VoiceSettings(StackPanel panel)

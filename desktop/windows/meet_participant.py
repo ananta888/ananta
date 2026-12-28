@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -22,24 +22,10 @@ ROLES = ("Ananta", "Luna", "Infinity")
 
 
 def video(role):
-    frames = []
-    for path in sorted((HERE / "assets" / role / "idle").glob("*.png")):
-        frame = Image.new("RGB", (256, 256), "#093b37")
-        art = Image.open(path).convert("RGBA")
-        art.thumbnail((200, 202))
-        frame.paste(art, ((256 - art.width) // 2, 9), art)
-        draw = ImageDraw.Draw(frame)
-        draw.text((128, 231), role + "  ·  KI", fill="#b9fada", anchor="mm",
-                  font=ImageFont.truetype("DejaVuSans-Bold.ttf", 17))
-        frames.extend([frame.tobytes()] * 3)
-    if not 2 <= len(frames) <= 120:
-        raise ValueError("frames")
-    data = subprocess.run(
-        ["ffmpeg", "-v", "error", "-f", "rawvideo", "-s", "256x256", "-pix_fmt", "rgb24", "-r", "12",
-         "-i", "pipe:0", "-an", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p",
-         "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"],
-        input=b"".join(frames), capture_output=True, timeout=12, check=True).stdout
-    return dict(mp4=base64.b64encode(data).decode(), frames=len(frames), sha256=hashlib.sha256(data).hexdigest(),
+    if role not in ROLES:
+        raise ValueError("role")
+    data = (HERE / "assets" / role / "meet.mp4").read_bytes()
+    return dict(mp4=base64.b64encode(data).decode(), frames=18, sha256=hashlib.sha256(data).hexdigest(),
                 repeatMode="loop", originKind="generated", classification="synthetic")
 
 
@@ -111,6 +97,11 @@ def run(role):
     if cfg.get("screen") is True:
         caps.append("screen.publish")
 
+    if cfg.get("speech") is True:
+        caps.append("speech.publish")
+    if role == "Ananta" and cfg.get("welcome") is True:
+        caps.append("chat.send")
+
     def grant():
         return service.companion_grant(principal, project, caps, identity)["grant"]
 
@@ -135,12 +126,29 @@ def run(role):
                 if item == {"op": "clear"}:
                     send(op="clear")
                 elif cfg.get("screen") is True and item.get("op") == "frame" and len(line) < 400000:
-                    send(op="frame", jpeg=jpeg(item["jpeg"]))
+                    send(op="frame", jpeg=jpeg(item["jpeg"]), background=item.get("background") is True)
+                elif item.get("op") == "scene":
+                    model = item.get("model")
+                    zone = item.get("zone")
+                    if model in ("", "cube", "sphere", "torus", "pyramid", "atom", "dna") and zone in (
+                            "stay", "top-left", "top-right", "bottom-left", "bottom-right"):
+                        send(op="scene", model=model, zone=zone, together=item.get("together") is True,
+                             guest=item.get("guest") if item.get("guest") in ROLES else "", angle=int(item["angle"]) % 360,
+                             zoom=max(60, min(140, int(item["zoom"]))))
+                elif item.get("op") == "silence":
+                    send(op="silence")
+                elif cfg.get("speech") is True and item.get("op") == "speech" and len(line)<2300000:
+                    audio = base64.b64decode(item["pcm"], validate=True)
+                    if 0 < len(audio) <= 1653750 and len(audio) % 2 == 0:
+                        speaker = item.get("speaker",role)
+                        if speaker in ROLES:
+                            send(op="speech", pcm=item["pcm"], speaker=speaker, words=str(item.get("words",""))[:470])
         finally:
             done.set()
 
     try:
-        send(op="start", room=room, grant=initial, session=identity["session_id"], clip=clip, screen=len(caps) == 2)
+        send(op="start", room=room, grant=initial, session=identity["session_id"], clip=clip, role=role,
+             screen="screen.publish" in caps, speech="speech.publish" in caps, welcome="chat.send" in caps)
         threading.Thread(target=consume, daemon=True).start()
         renewal = time.monotonic() + 210
         check = time.monotonic() + 12

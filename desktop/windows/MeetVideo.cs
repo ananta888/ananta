@@ -31,6 +31,7 @@ partial class Trio
             root.Children.Add(joinVideo);
             root.Children.Add(videoState);
             root.Children.Add(shareView);
+            ScenePanel(root);
             root.Children.Add(new TextBlock { Text = "Alle im Raum sehen die gewählte Freigabe. Das Sichtfeld pausiert bei offenem Chat oder Menü. Der Status enthält keine Chattexte.", TextWrapping = TextWrapping.Wrap });
             root.Children.Add(new TextBlock { Text = "Aufgabentitel für Meet (optional)" });
             root.Children.Add(workTitle);
@@ -61,10 +62,13 @@ partial class Trio
                     if (e.Data == null) { LeaveVideo("Verbindung beendet · Anmeldung, Raum und Videorechte prüfen."); return; }
                     try {
                         var info = Json().Deserialize<Dictionary<string,object>>(e.Data);
+                        if (MeetValue(info,"state").StartsWith("voice")) {if(spoken!=null)spoken.TrySetResult(MeetValue(info,"state")=="voiceDone");return;}
+                        voiceAllowed=MeetBool(info,"speech");roomVoice.IsEnabled=voiceAllowed;
+                        if(!voiceAllowed)roomVoice.IsChecked=false;
                         if (MeetValue(info,"state") != "joined") {
                             LeaveVideo("Beitritt beendet · " + MeetValue(info,"reason") + " · Raum und Rechte prüfen."); return;
                         }
-                        videoReady = true;
+                        if(!videoReady){videoReady = true; Scene();}
                         screenAllowed = MeetBool(info,"screen");
                         videoState.Text = "Im Raum · " + MeetValue(info,"peers") + " Teilnehmer · " +
                             (MeetBool(info,"acknowledged") ? "Videoempfang bestätigt" : "Warte auf Empfang") +
@@ -87,6 +91,9 @@ partial class Trio
         public void LeaveVideo(string message="Meet verlassen")
         {
             var proc = publisher;
+            if(roomVoice!=null){if(roomVoice.IsChecked==true)EndMic("Meet beendet");roomVoice.IsChecked=false;roomVoice.IsEnabled=false;}
+            StopRound();together=false;
+            if(gather!=null)gather.Content="Trio holen";
             publisher = null;
             videoReady = screenAllowed = sending = wasSharing = false;
             ResetView();
@@ -145,11 +152,13 @@ partial class Trio
 
         public async void MeetTick()
         {
+            if(listening!=null && (hidden || closing || !win.IsVisible))EndMic("Mikrofon aus");
             if (!videoReady || closing) return;
             if (hidden || !win.IsVisible) { shareView.IsChecked = false; shareWork.IsChecked = false; }
             var now = DateTime.UtcNow;
             shareWork.IsEnabled = screenAllowed;
             shareView.IsEnabled = screenAllowed && jevOn;
+            backdrop.IsEnabled = shareView.IsChecked==true;
             string viewLabel = jevOn ? "Live-Sichtfeld teilen · " + jevArea.SelectedItem : "Live-Sichtfeld teilen · zuerst Live starten";
             if (!viewLabel.Equals(shareView.Content)) shareView.Content = viewLabel;
             if (snapshot != null && (!CanJev(jevEpoch) || now >= snapshotExpires)) ResetView();
@@ -170,8 +179,8 @@ partial class Trio
                 if (publisher != proc) return;
                 if ((image != null && (image != snapshot || !CanJev(jevEpoch))) ||
                     (caption != null && shareWork.IsChecked != true)) data = null;
-                string line = data == null ? "{\"op\":\"clear\"}" : Json().Serialize(new {op="frame", jpeg=data});
-                await Task.Run(() => { proc.StandardInput.WriteLine(line); proc.StandardInput.Flush(); });
+                string line = data == null ? "{\"op\":\"clear\"}" : Json().Serialize(new {op="frame", jpeg=data,background=image!=null && backdrop.IsChecked==true});
+                await WriteMeet(proc,line);
             } catch { if (publisher == proc) LeaveVideo("Freigabe beendet"); }
             finally { if (publisher == proc) sending = false; }
         }

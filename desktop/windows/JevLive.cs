@@ -333,6 +333,7 @@ partial class Trio
             jevAdviceMode = JevMode;
             jevView = area;
             jevSpace = Convert.ToString(info["space"]);
+            if(snapshot!=null && backdrop!=null && backdrop.IsChecked==true){zone=jevSpace;Scene();}
             nextLurk = DateTime.MinValue;
             if (!Guided || jevAdviceMode != 0) return;
             PlayInJevZone(work);

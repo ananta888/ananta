@@ -246,6 +246,7 @@ partial class Trio
     {
         TestSelection();
         Pet.CheckJevFrames();
+        Pet.CheckChoice();
         CheckExplore();
         CheckMotion();
         var rect = Crop(new D.Rectangle(-1920, 0, 1920, 1080), new D.Point(-1, 5), 640, 320);
@@ -768,7 +769,8 @@ partial class Trio
                 note.Text = "Bitte Text eingeben.";
                 return;
             }
-            var body = new { message = text, mode = analyze ? "analysis" : "chat",
+            bool choose=!analyze && AutoCast;
+            var body = new { message = analyze ? text : StageQuestion(text)+(choose?ChooseGuests:""), mode = analyze ? "analysis" : "chat",
                              history = analyze ? new object[0] : history.ToArray(),
                              style = new[] { "normal", "brief", "deep" }[detail.SelectedIndex] };
             working = true;
@@ -784,6 +786,7 @@ partial class Trio
                 }
                 else
                 {
+                    if(choose)ApplyChoice(text,ref reply);
                     Remember(text, text, reply, text);
                 }
                 note.Text = "Antwort erhalten.";
