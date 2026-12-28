@@ -213,3 +213,15 @@ Für jede geeignete Teilfläche werden zusätzlich zur Mitte vier Eckpunkte gege
 Eine Nachaufnahme kann auch nach einem Schritt zurück gewinnen. Die Bewertung schützt die lokale Kantenschärfe vor den Auswirkungen schärferer Nachbarfelder. Im Modus „Erst Bild“ prüft die Führung die bedruckten Abschnitte einer Zeile einzeln auf fehlende Details. Die orange Markierung kann so auch ein noch unscharfes Wort am Rand einer sonst scharfen Zeile ansteuern.
 
 Der Test atlas-fixed.mjs protokolliert die mittlere absolute Helligkeitsänderung über Kachelgrenzen und zum Vergleich über parallele Schnitte vier und sieben Pixel daneben. Die Differenz ist ein Indikator für sichtbare Übergänge. Sie misst keinen geometrischen Fehler in Millimetern. ANANTA_ATLAS_PAGE_ONLY=1 ermöglicht einen Vorvergleich per Ganzseiten-OCR ohne Abschlussprüfung der Einzelblöcke.
+
+### Matrixcodes und Auflösung ab v37
+
+In „Übersicht & Details“ prüft ein lokaler Worker bei aktivierter Option „QR und Data Matrix auch live suchen“ während der Aufnahme einzelne Kamerabilder bis 1.920 Pixel Kantenlänge und unabhängig davon beim Abschluss die verkleinerte Gesamtseite bis 2.560 Pixel. Für den Kameratest aktiviert ANANTA_LIVE_CODES=1 die zusätzliche Suche. Bei dicht benachbarten horizontalen und vertikalen Kontrastwechseln versucht er zusätzlich bis zu drei Ausschnitte mit zweifacher Interpolation und mehreren Schärfestufen. Der Worker gibt ausschließlich Format, Länge und Eckpunkte erfolgreich gelesener QR- und Data-Matrix-Codes zurück. Der Scanner öffnet keine Links. Ein aktivierter Bildversand kann weiterhin sichtbare Codes enthalten.
+
+Grüne Umrisse markieren die gespeicherte Position auf dem Blatt. Beim Wiederfinden muss zuerst die normale Blattausrichtung stimmen. Anschließend können die Ecken bei ausreichender lokaler Übereinstimmung die Auswahl benachbarter Detailkacheln stützen. Ein Code bestätigt keine OCR-Konfidenz und ist keine Voraussetzung für die Erfassung.
+
+Der Offline-Reader ist in camera.js enthalten. Verwendet werden zxing-wasm 3.1.9 aus dist/iife/reader/index.js und dist/reader/zxing_reader.wasm als Base64. Lizenzen und Versionsstand stehen beim Worker. Der Firefox-Test in test/atlas-motion.test.js verwendet ausschließlich synthetische Codes und ein leeres Kontrollbild.
+
+Die virtuelle Seitenbreite von 4.200 Pixeln bewahrt Details aus Nahaufnahmen bei höherem Speicherbedarf. Allein eine RGBA-Fläche belegt rund 100 MB gegenüber 36 MB bei 2.520 Pixeln. Weitere Arbeitsflächen und die OCR kommen hinzu. Die Auflösung ist kein Maß für die tatsächlich vorhandene optische Schärfe.
+
+Für einen Vergleich mit identischen Einzelbildern beim Aufruf von test/atlas-fixed.mjs ANANTA_PAGE_WIDTH=2520 bzw. ANANTA_PAGE_WIDTH=4200 setzen. Das Verfahren vergleicht den Seitenaufbau und die OCR. Für die zeitabhängige Code-Erkennung ist der Kameratest test/replay-scanner.test.js erforderlich.
