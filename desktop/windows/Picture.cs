@@ -196,7 +196,7 @@ partial class Trio
                     report = synthetic ? null : CaptureReport.Begin(id, image, fromScreen, original,
                                                                        preview.Source as BitmapSource);
                     var scene = VisionLabel(image);
-                    note.Text = "Vision und OCR lesen den Ausschnitt …";
+                    note.Text = useJev ? "TypeSafe Jev prüft den Ausschnitt …" : "Vision und OCR lesen den Ausschnitt …";
                     string text = "";
                     bool ocrFailed = false;
                     try
@@ -214,7 +214,7 @@ partial class Trio
                 }
                 var body = new { image = image, gpu = visionKeys[profile], message = message, mode = "chat",
                                  style = style, history = previous, screen = new { text = pictureText, surface = pictureSurface } };
-                note.Text = visionNames[profile] + " sieht das Bild · lokal …";
+                note.Text = visionStatus + " · " + Describe(pictureSurface) + " · " + visionNames[profile] + " antwortet lokal …";
                 var reply = await Task.Run(() => Call("picture", id, body, null, info));
                 if (String.IsNullOrWhiteSpace(reply))
                     throw new IOException();
@@ -222,7 +222,7 @@ partial class Trio
                 var title = "[Bild lokal · " + visionNames[profile] + " · " + device + "]";
                 var question = title + (message.Length == 0 ? "" : "\n" + message);
                 Remember(question, question, reply, message);
-                note.Text = "Bild aktiv · " + visionNames[profile] + " · " + device + " · " + Describe(pictureSurface);
+                note.Text = visionStatus + " · Bildchat · " + visionNames[profile] + " · " + device + " · " + Describe(pictureSurface);
                 React("waving");
             }
             catch

@@ -15,6 +15,7 @@ def call():
     if role not in ("infinity", "ananta", "luna"):
         raise ValueError()
     body = req["body"]
+    jev = req["op"] == "vision" and body.get("manual_jev") is True
     if req["op"] == "navigate":
         from navigation import decide
 
@@ -30,7 +31,9 @@ def call():
             path += "/picture"
         else:
             path = "/v1/vision/decision"
-            body = {"task": "screen-region-v1", "images": [body["image"]], "local_only": True}
+            body = {"task": "screen-region-v1", "images": [body["image"]], "local_only": not jev}
+            if jev:
+                body.update(runner="jev", manual_cloud=True)
     elif req["op"] != "chat":
         raise ValueError()
     hub = "http://127.0.0.1:5000"
@@ -69,7 +72,12 @@ def call():
                 allow_redirects=False,
             )
 
-        if req["op"] in ("picture", "vision") and gpu == "basalt":
+        if jev:
+            res = send()
+            if res.status_code != 200:
+                return {"error": "jev_unavailable"}
+            runtime = {"mode": "jev"}
+        elif req["op"] in ("picture", "vision") and gpu == "basalt":
             if req["op"] == "vision":
                 path += "/basalt"
             res = send()
@@ -107,7 +115,12 @@ def call():
                 return {"error": "local_image_unavailable"}
             return {"value": data["reply"], "picture": True, **runtime}
         if req["op"] == "vision":
-            if gpu == "basalt":
+            if jev:
+                source = data.get("provenance", {})
+                if source.get("provider") != "jev":
+                    return {"error": "jev_unavailable"}
+                runtime.update(model=source["model"], confidence=data["fields"]["surface"]["confidence"])
+            elif gpu == "basalt":
                 source = data.get("provenance", {})
                 if source.get("provider") != "basalt" or source.get("model") != "qwen4-basalt":
                     return {"error": "basalt_offline"}

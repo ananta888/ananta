@@ -237,7 +237,14 @@ async function run(fn) {
   }
 }
 async function init() {
-  const saved = await browser.storage.local.get(roles);
+  const saved = await browser.storage.local.get([...roles, ...roles.map(r => "jev_" + r)]);
+  for (const r of roles) jevEnabled[r] = saved["jev_" + r] !== false;
+  $("jev").onchange = () => {
+    jevEnabled[role] = $("jev").checked;
+    sessions[role].screen = null;
+    browser.storage.local.set({ ["jev_" + role]: jevEnabled[role] });
+    paintPrefs();
+  };
   for (const r of roles) {
     sessions[r] = { history: [], draft: "", mode: "chat" };
     conf[r] = {
@@ -373,7 +380,7 @@ async function init() {
         image,
         gpu: conf[r].gpu,
         language: conf[r].language,
-        vision: conf[r].vision,
+        vision: conf[r].vision, manual_jev: jevEnabled[r] === true,
       });
       if (epoch !== t || s.image !== image) return "Verworfen";
       s.screen = { surface: data.surface, text: data.text };
@@ -401,7 +408,7 @@ async function init() {
             image,
             gpu,
             language: conf[r].language,
-            vision: conf[r].vision,
+            vision: conf[r].vision, manual_jev: jevEnabled[r] === true,
           });
           if (!active()) return "Bildanfrage abgebrochen.";
           s.screen = { surface: hint.surface, text: hint.text };

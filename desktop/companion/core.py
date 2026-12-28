@@ -52,16 +52,22 @@ def handle(request, hub, desktop):
     if lang not in ("deu", "eng", "deu+eng"):
         raise ValueError()
     text = hub("ocr", role, {"image": image, "language": lang})
-    scene = hub("vision", role, {"image": image, "gpu": request["gpu"]}) if request.get("vision", True) else {}
+    crop = {"image": image, "gpu": request["gpu"]}
+    if request.get("manual_jev") is True:
+        crop["manual_jev"] = True
+    scene = hub("vision", role, crop) if request.get("vision", True) else {}
     status = {
         "basalt_offline": "Keine aktive Basalt-Sitzung",
         "vision_memory": "Zu wenig freier Speicher",
+        "jev_unavailable": "TypeSafe Jev nicht verfügbar",
         "vision_missing": "Modelldatei fehlt",
         "vision_start": "Start fehlgeschlagen",
         "vision_busy": "Vision belegt, bitte erneut versuchen",
     }
     runtime = {}
-    if scene.get("mode") == "basalt":
+    if scene.get("mode") == "jev":
+        runtime["runtime"] = f"TypeSafe {scene['model']} · {scene['confidence']:.0%}"
+    elif scene.get("mode") == "basalt":
         runtime["runtime"] = "Qwen4 35B · Basalt (RTX)"
     elif scene.get("mode") in ("cpu", "vulkan"):
         name = {"qwen": "Qwen3-VL", "inkling": "Inkling 2 Mini", "qwen4": "Qwen4 35B", "nanbeige": "Nanbeige 4.3 3B"}[

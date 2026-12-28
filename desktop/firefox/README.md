@@ -1,5 +1,11 @@
 # Ananta Trio für Firefox und das Handy
 
+## TypeSafe Jev für manuelle Bildentscheidungen
+
+Unter Windows ist **TypeSafe Jev** für die Klassifikation eines manuell ausgewählten Bildes voreingestellt. Der Hub überträgt den Ausschnitt ohne Chatverlauf oder OCR-Text an die kostenpflichtige TypeSafe-API. Das Ergebnis enthält Bildtyp und Konfidenz und erlaubt keine Steueraktion. Freie Bildantworten und automatische Bildentscheidungen der Erkundung bleiben lokal. Für rein lokale Bildentscheidungen Jev in der jeweiligen Oberfläche pro Schlange ausschalten. Der Jev-Schalter wird unabhängig von der Kopplung gespeichert.
+
+Ab Version 0.10 unter Windows den aktuellen Native Host, die WSL-Brücke und den [Hub](../windows/README.md) verwenden. Bild freigeben, Ausschnitt wählen und **OCR + Jev** drücken. Das Firefox-Profil verwaltet den Schalter unter **TypeSafe Jev · Cloud**. Bei abgeschaltetem „Vision beim Lesen“ bleibt nur OCR.
+
 Im Repository-Stamm erstellt `python3 desktop/firefox/package.py /pfad/zur/ausgabe` ein Paket mit den vorhandenen Animationen, der Erweiterung und den Python-Modulen für die lokale Anbindung. Als Ziel ein separates Verzeichnis außerhalb des Checkouts wählen.
 
 ## Nanbeige ab 0.9

@@ -172,7 +172,7 @@ partial class Trio
             }
             var result = Json().Deserialize<Dictionary<string, object>>(output.Result);
             if ((op == "vision" || op == "picture") && diagnostics != null && result != null)
-                foreach (var key in new[] { "mode", "error", "expert_cache_mib" })
+                foreach (var key in new[] { "mode", "error", "expert_cache_mib", "confidence", "model" })
                     if (result.ContainsKey(key))
                         diagnostics[key] = result[key];
             if (op == "picture" && (result == null || !result.ContainsKey("picture") || !true.Equals(result["picture"])))
@@ -274,7 +274,8 @@ partial class Trio
         TabControl tabs;
         TextBox log, draft, source, answer, width, height;
         ComboBox language, detail;
-        CheckBox vision;
+        CheckBox vision, jev;
+        bool useJev = true;
         int visionModel;
         ComboBox visionPicker;
         string visionStatus = "";
@@ -295,11 +296,14 @@ partial class Trio
             int index = profile < 0 ? visionModel : profile;
             var gpu = visionKeys[index];
             var info = new Dictionary<string, object>();
-            report(visionNames[index] + " · nicht verfügbar");
+            bool cloud = profile < 0 && useJev;
+            string provider = cloud ? "TypeSafe Jev" : visionNames[index];
+            report(provider + " · nicht verfügbar");
             try
             {
-                string value = await Task.Run(() => Call("vision", id, new { image = image, gpu = gpu }, null, info));
-                report(visionNames[index] + " · " + DeviceName(info));
+                string value = await Task.Run(() => Call("vision", id, new { image = image, gpu = gpu, manual_jev = cloud }, null, info));
+                report(cloud ? "TypeSafe " + info["model"] + " · " + Convert.ToDouble(info["confidence"]).ToString("P0")
+                             : provider + " · " + DeviceName(info));
                 return value;
             }
             catch
@@ -316,7 +320,7 @@ partial class Trio
                 case "vision_start": reason = "Start fehlgeschlagen"; break;
                 default: reason = "Vision nicht verfügbar"; break;
                 }
-                report(visionNames[index] + " · " + reason);
+                report(provider + " · " + reason);
                 throw;
             }
         }
@@ -653,8 +657,13 @@ partial class Trio
                                     Margin = new Thickness(5) };
             config.Children.Add(detail);
             vision =
-                new CheckBox { Content = "Beim Lesen zusätzlich Vision Decision nutzen", Margin = new Thickness(5) };
-            config.Children.Add(Label("Vision Decision · lokales Bildmodell"));
+                new CheckBox { IsChecked = true, Content = "Beim Lesen zusätzlich Vision Decision nutzen", Margin = new Thickness(5) };
+            useJev = !File.Exists(Config + ".local-only");
+            jev = new CheckBox { Content = "TypeSafe Jev · manuelle Bildentscheidung (Cloud)",
+                                 IsChecked = useJev, Margin = new Thickness(5) };
+            config.Children.Add(jev);
+            config.Children.Add(Label("Jev erhält bei Analyse und Bildchat den gewählten Ausschnitt. Erkundung und freie Bildantwort bleiben lokal. Für rein lokale Verarbeitung Jev ausschalten und speichern."));
+            config.Children.Add(Label("Lokales Bildmodell · Chat und lokale Entscheidungen"));
             visionPicker = new ComboBox {
                 ItemsSource = visionNames,
                 SelectedIndex = visionModel, Margin = new Thickness(5) };
@@ -704,6 +713,11 @@ partial class Trio
                 mode = modePicker.SelectedIndex;
                 center = centerPicker.SelectedIndex;
                 lead = (int)leadPicker.Value;
+                bool nextJev = jev.IsChecked == true;
+                if (nextJev) File.Delete(Config + ".local-only");
+                else File.WriteAllText(Config + ".local-only", "local");
+                if (nextJev != useJev) pictureSurface = null;
+                useJev = nextJev;
                 visionModel = visionPicker.SelectedIndex;
                 magic = magicPicker.SelectedIndex;
                 autoMagic = magicAuto.IsChecked == true;

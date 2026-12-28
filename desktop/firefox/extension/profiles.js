@@ -1,4 +1,5 @@
 // The desktop is authoritative while linked. Private conversations stay in memory.
+const jevEnabled = {};
 const fields = [
   "width",
   "height",
@@ -73,7 +74,8 @@ function paintPrefs() {
     else $(k).value = v[k];
   }
   $("scaleValue").textContent = v.size + " %";
-  $("analyse").textContent = v.vision ? "OCR + Vision" : "Nur OCR";
+  $("jev").checked = jevEnabled[role] === true;
+  $("analyse").textContent = v.vision ? (jevEnabled[role] ? "OCR + Jev" : "OCR + Vision") : "Nur OCR";
   paintLinks();
 }
 function storeDisplay(r) {

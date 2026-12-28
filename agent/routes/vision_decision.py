@@ -196,6 +196,27 @@ def vision_decision():
             422, "vision_decision.invalid_text", f"text must be a string of at most {MAX_TEXT_CHARS} characters"
         )
     runner = "basalt" if request.path.endswith("/basalt") else body.get("runner", "llama.cpp")
+    if runner == "jev":
+        if (os.getenv("ANANTA_TRIO_JEV") != "1" or body.get("manual_cloud") is not True
+                or body.get("local_only") is not False or request.path.endswith("/basalt")):
+            return _error(403, "jev.disabled", "Manual Jev decisions disabled")
+        config = runtime.provider.config
+        if (task_id != "screen-region-v1" or text or not runtime.policy.task(task_id)
+                or (config.schemas and task_id not in config.schemas) or not isinstance(body.get("images"), list)
+                or len(body["images"]) != 1):
+            return _error(422, "jev.scope", "One screen crop required")
+        from agent.services.trio_jev import classify
+
+        try:
+            images = decode_data_uri_images(body["images"], max_media=config.max_media,
+                                            max_image_bytes=config.max_image_bytes)
+            principal = _principal()
+            result = classify(images[0], config.max_image_bytes)
+        except VisionRequestError as exc:
+            return _error(exc.status_code, exc.code, str(exc))
+        result["audit_id"] = _audit("vision_decision", principal, DECISION_ROUTE, "decide", True,
+                                    {"provider": "jev", "image_bytes": len(images[0])})
+        return api_response(data=result)
     if runner == "basalt":
         from agent.services.basalt_vision import basalt_runtime
 

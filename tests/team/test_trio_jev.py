@@ -1,0 +1,47 @@
+import io
+
+import pytest
+from PIL import Image
+
+from agent.services import trio_jev as jev
+
+
+def test_manual_crop_only(monkeypatch):
+    monkeypatch.setattr(jev, "read_api_key", lambda: "unit-test")
+    buf = io.BytesIO()
+    Image.new("RGB", (95, 30)).save(buf, "PNG")
+    answer = {"choice": "dialog", "confidence": 0.96, "type": "choice"}
+
+    class Reply:
+        status_code = 200
+
+        def json(self):
+            return {"model": "jev-1.14.0", "answers": {"surface": answer}}
+
+    def post(session, url, **kw):
+        assert url == "https://api.typesafe.ai/v1/systemone"
+        assert not session.trust_env and not kw["allow_redirects"]
+        assert kw["headers"]["TypeSafe-Danger-Zone-Images"] == "true"
+        assert set(kw["json"]) == {"assets", "questions", "state", "model"}
+        encoded = kw["json"]["assets"]["<screen>"]["data_base64"]
+        assert Image.open(io.BytesIO(jev.base64.b64decode(encoded))).size == (320, 320)
+        return Reply()
+
+    monkeypatch.setattr(jev.requests.Session, "post", post)
+    data = jev.classify(buf.getvalue(), 5000)
+    assert data["grants_permission"] is False
+    assert data["fields"]["surface"]["hub_action"] == "confirm"
+    for key, value in (("confidence", float("nan")), ("confidence", True), ("choice", "click")):
+        old = answer[key]
+        answer[key] = value
+        with pytest.raises(jev.VisionRequestError):
+            jev.classify(buf.getvalue(), 5000)
+        answer[key] = old
+
+
+def test_missing_key_and_invalid_image(monkeypatch):
+    for key, reason in [(None, "jev.key_missing"), ("unit-test", "jev.image")]:
+        monkeypatch.setattr(jev, "read_api_key", lambda key=key: key)
+        with pytest.raises(jev.VisionRequestError) as err:
+            jev.classify(b"invalid", 5000)
+        assert err.value.code == reason

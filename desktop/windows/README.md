@@ -1,5 +1,11 @@
 # Ananta für Windows 11
 
+## TypeSafe Jev für manuelle Bildentscheidungen
+
+Unter Windows ist **TypeSafe Jev** für die Klassifikation eines manuell ausgewählten Bildes voreingestellt. Der Hub überträgt den Ausschnitt ohne Chatverlauf oder OCR-Text an die kostenpflichtige TypeSafe-API. Das Ergebnis enthält Bildtyp und Konfidenz und erlaubt keine Steueraktion. Freie Bildantworten und automatische Bildentscheidungen der Erkundung bleiben lokal. Für rein lokale Bildentscheidungen Jev in der jeweiligen Oberfläche pro Schlange ausschalten. Der Jev-Schalter wird unabhängig von der Kopplung gespeichert.
+
+Im Hub-Prozess unter Ubuntu werden `ANANTA_TRIO_JEV=1` und `TYPESAFE_API_KEY_FILE` mit dem absoluten Pfad zur privaten Schlüsseldatei benötigt. Nur für den Hub setzen. Nach dem Ändern den Hub neu starten. Die authentifizierte Route `POST /v1/vision/decision` akzeptiert für Jev nur `runner=jev`, `task=screen-region-v1`, `manual_cloud=true`, `local_only=false` und genau einen Bildausschnitt. In der Windows-Konfiguration die Auswahl speichern. Bei deaktiviertem Jev dient das lokale Bildmodell auch der Klassifikation.
+
 Das Desktop-Trio besteht aus drei transparenten WPF-Fenstern. Die EXE enthält alle Animationen. Das Tray-Symbol öffnet das Menü für alle Figuren. Es gibt keinen Autostart.
 
 ## Gemeinsames Fenster
@@ -32,7 +38,7 @@ Unter **Strg + Rechtsklick → Bewegungsempfehlung** wählst du bei beendeter Er
 - **Agent übernehmen** verwendet die Zuordnung in agent/services/task_scoped/trio_models.py. Infinity nutzt DeepSeek Flash, Ananta GPT-6.3 Astra Low und Luna Astra High. Alternativ ist jedes dieser Modelle einzeln wählbar. Externe Anfragen können Kosten verursachen und erfolgen höchstens einmal in fünf Minuten pro Figur. Die Startbestätigung nennt die betroffenen Figuren.
 - **Nur lokale Regeln** deaktiviert Modellanfragen für die Orientierung.
 
-Diese Auswahl lässt das Chatmodell und die Arbeitsaufträge unverändert. **Vision Decision** hat eine eigene Wahl je Figur für manuell gesendete Bilder oder optionales Lesen. Qwen3-VL 2B ist die schnelle Voreinstellung. Inkling 2 Mini und Qwen4 35B A3B benötigen mehr Speicher und Ladezeit. Speichern und dann ein Bild senden. Der Dienst wechselt beim nächsten Bild. Ein belegter Dienst meldet sich zurück, OCR bleibt verfügbar. Die Ergebniszeile zeigt Modell und Ausführungsmodus. Die Auswahl betrifft die Bildtyp-Erkennung über `screen-region-v1`. Angehängte Bilder gehen auch an das gewählte lokale Bildmodell für den Chat. Bewegungsempfehlungen und automatische Bildentscheidungen haben eigene Einstellungen.
+Diese Auswahl lässt das Chatmodell und die Arbeitsaufträge unverändert. **Vision Decision** hat eine eigene Wahl je Figur für manuell gesendete Bilder oder optionales Lesen. Qwen3-VL 2B ist die lokale Voreinstellung. Inkling 2 Mini und Qwen4 35B A3B benötigen mehr Speicher und Ladezeit. Speichern und dann ein Bild senden. Der Dienst wechselt beim nächsten Bild. Ein belegter Dienst meldet sich zurück, OCR bleibt verfügbar. Die Ergebniszeile zeigt Modell und Ausführungsmodus. Die Auswahl betrifft die Bildtyp-Erkennung über `screen-region-v1`. Angehängte Bilder gehen auch an das gewählte lokale Bildmodell für den Chat. Bewegungsempfehlungen und automatische Bildentscheidungen haben eigene Einstellungen.
 
 ### Nanbeige 4.3 3B Vision
 
@@ -45,7 +51,7 @@ Lege beide GGUF-Dateien unter `%USERPROFILE%\Projekte\Lokale-KI-Windows\native\m
 | [Nanbeige4.3-3B-Vision-Q8_0.gguf](https://huggingface.co/Vortexal2/Nanbeige4.3-3B-Vision/resolve/9ed3fdfa951e30acb1f14b877be411da88737988/Nanbeige4.3-3B-Vision-Q8_0.gguf) | `ce7e36fe9782fbe45d960d3dcca0fce46026b7cffdc7c209ddb8b10b75aad097` |
 | [mmproj-Nanbeige4.3-3B-Vision-F32.gguf](https://huggingface.co/Vortexal2/Nanbeige4.3-3B-Vision/resolve/9ed3fdfa951e30acb1f14b877be411da88737988/mmproj-Nanbeige4.3-3B-Vision-F32.gguf) | `f98fd8a55e310c8e2d0f9525701c765691b19d006cb00648647399c1d1db010a` |
 
-Wähle die Figur mit **Strg + Rechtsklick**. Für manuelle Screenshots und Bildchat nutze **Vision Decision · lokales Bildmodell**. Für automatische Blicke nutze **Vision Decision bei der Erkundung**. Speichere die Auswahl. Inkling 2 Mini bleibt der Standard für die Erkundung. Die bisherige Einstellung **Aus** bleibt erhalten. Der Vulkan-Starter prüft vor dem Laden auf mindestens 8 GiB Spielraum oberhalb der Speicherreserve. Für den Integrationstest mit künstlichem Bild und allen drei Rollen verwende `AnantaTrio.exe --test-live nanbeige`.
+Wähle die Figur mit **Strg + Rechtsklick**. Für manuelle Screenshots und Bildchat nutze **Lokales Bildmodell · Chat und lokale Entscheidungen**. Für automatische Blicke nutze **Vision Decision bei der Erkundung**. Speichere die Auswahl. Inkling 2 Mini bleibt der Standard für die Erkundung. Die bisherige Einstellung **Aus** bleibt erhalten. Der Vulkan-Starter prüft vor dem Laden auf mindestens 8 GiB Spielraum oberhalb der Speicherreserve. Für den Integrationstest mit künstlichem Bild und allen drei Rollen verwende `AnantaTrio.exe --test-live nanbeige`.
 
 ### Qwen4 über Basalt (experimentell)
 
