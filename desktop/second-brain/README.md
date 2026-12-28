@@ -50,7 +50,7 @@ Nach dem Update einmal über „Bei Ananta Meet anmelden“ einloggen. Eine zuvo
 
 Die hellblaue Kontur zeigt das erkannte Blatt. Punkte kennzeichnen sichtbare Ecken. Beim Durchziehen können Anfang oder Ende außerhalb des Bildes liegen. Dann bleiben die seitlichen Linien sichtbar. Blaue Textrahmen sind vorläufige Bildmerkmale. Sobald Tesseract.js Messwerte liefert, zeigen die Rahmen die Konfidenz der jeweiligen Zeile. Grün bedeutet mindestens Zielwert, Orange bis zu zehn Prozentpunkte darunter, Rot mehr als zehn Punkte darunter. Bei eng stehenden Zeilen werden überlappende Zahlenschilder ausgelassen. Die Anzeige zeichnet auf einer getrennten Ebene. Im Schnellmodus kann die Aufnahme vor dem Eintreffen der OCR-Werte abgeschlossen sein.
 
-## Durchziehen und freiwillige Live-Diagnose (Meet v20)
+## Durchziehen und freiwillige Live-Diagnose (Meet v21)
 
 Oberkante mit etwas Text zeigen, beide Seitenränder sichtbar halten und das Papier langsam nach oben ziehen. Die Miniatur zeigt den tatsächlich zusammengesetzten Stand. Bei einer Lücke zur letzten Textstelle zurückgehen oder „Blatt neu beginnen“ wählen. Der Scanner gleicht leichte Schräglage und für die OCR auch Helligkeitsunterschiede aus. Die abschließende OCR bewertet die zusammengesetzte Seite. Unterhalb des Ziels bleiben Ergebnisse ab drei Wörtern zur Prüfung erhalten. Die Konfidenz ist ein Schätzwert der OCR und keine gemessene Trefferquote.
 
@@ -59,3 +59,5 @@ Für eine ausdrücklich vereinbarte Diagnose die lokale Letters-Bridge mit scan-
 Unter der Kamera zeigt die A4-Ansicht im Hochformat den zusammengesetzten Bildstand. Die Prozentzahl für die Bildhöhe schätzt den Fortschritt aus der erkannten Breite und dem A4-Seitenverhältnis. Die Zeilen daneben tragen jeweils die OCR-Konfidenz. Kurzes Zurückziehen im überlappenden Bereich erlaubt eine weitere Lesung. Bei einem Positionssprung pausiert der Aufbau. Er benötigt weiterhin beide Seitenränder und genügend gemeinsame Textmerkmale.
 
 Die Live-Lesungen werden über ihre Lage auf der Seite zusammengeführt. Bei der Schlussprüfung ersetzt eine stärkere Lesung nur eine eindeutig zuordenbare, ähnliche Zeile mit übereinstimmenden Zahlen, mindestens 80 Punkten und mindestens fünf Punkten Vorsprung. Der Gesamtwert stammt aus dem abschließenden OCR-Lauf. Die Vorschau verändert die Bilddatei nicht. Vor dem Senden insbesondere Zahlen und Namen prüfen.
+
+Ab v21 öffnet Live-Scan standardmäßig „Durchziehen ↑“. Alle drei Modi zeigen das Feld „A4 Live · v21“ vor dem Kamerastart. Im Betrieb gibt die Neigung die geschätzte Blattausrichtung an. Ein Strich bedeutet, dass keine verwertbaren Seitenränder vorliegen. Die automatische Drehkorrektur und der streifenweise Seitenaufbau gelten für Durchziehen. Die beiden anderen Modi zeigen eine Vorschau des aktuellen Ausschnitts. Bei Durchziehen spart die OCR-Kopie einen schmalen Rand aus, um Kamerakanten nicht als Schrift zu lesen. Randnotizen am Original prüfen.
