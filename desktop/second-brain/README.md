@@ -225,3 +225,11 @@ Der Offline-Reader ist in camera.js enthalten. Verwendet werden zxing-wasm 3.1.9
 Die virtuelle Seitenbreite von 4.200 Pixeln bewahrt Details aus Nahaufnahmen bei höherem Speicherbedarf. Allein eine RGBA-Fläche belegt rund 100 MB gegenüber 36 MB bei 2.520 Pixeln. Weitere Arbeitsflächen und die OCR kommen hinzu. Die Auflösung ist kein Maß für die tatsächlich vorhandene optische Schärfe.
 
 Für einen Vergleich mit identischen Einzelbildern beim Aufruf von test/atlas-fixed.mjs ANANTA_PAGE_WIDTH=2520 bzw. ANANTA_PAGE_WIDTH=4200 setzen. Das Verfahren vergleicht den Seitenaufbau und die OCR. Für die zeitabhängige Code-Erkennung ist der Kameratest test/replay-scanner.test.js erforderlich.
+
+### Dynamisches Gitternetz ab v38
+
+Unter „Übersicht & Details“ vor dem Kamerastart „Dynamisches Gitternetz“ wählen. Die Einstellung gilt für das nächste Blatt. Der Scanner registriert die Nahaufnahmen zunächst auf der unveränderten Übersicht. An den gemeinsamen inneren Eckpunkten der 14 × 18 Kacheln kann er zusätzlich einen kontrastreichen Ausschnitt aus einem früheren Kamerabild speichern. Die Graustufenkarte belegt knapp 1 MB pro laufender Seite. Jede gespeicherte Position stammt aus dem Abgleich mit der Übersicht. Bei ausreichend guter Übereinstimmung fließt auch die relative Verschiebung zwischen den Aufnahmen ein.
+
+Wenn die vier Ecken unterschiedliche lokale Verzerrungen belegen, zerlegt der Scanner eine Kachel bei moderater Abweichung in vier Teilflächen. Jede Teilfläche wird direkt aus dem Kamerabild gezeichnet. Schwache Belege und extreme Verzerrungen fallen auf die bisherige lokale Ausrichtung zurück. Das Verfahren schätzt Verschiebungen in der Bildebene. Es liefert keine metrische Tiefenkarte und kann verdeckte Zeichen nicht wiederherstellen.
+
+Für den Vergleich mit test/atlas-fixed.mjs oder test/replay-scanner.test.js setzt ANANTA_MESH=0 die vorherige Ausrichtung und ANANTA_MESH=1 die zusätzliche Rekonstruktion. Die Zusammenfassung unter mesh zählt gespeicherte Punkte (nodes), bestätigte Abgleiche mit früheren Aufnahmen (hits) und Unterteilungen (splits). Die letzten beiden Zähler können denselben Bereich mehrfach enthalten.
