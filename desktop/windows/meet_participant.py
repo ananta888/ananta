@@ -1,0 +1,171 @@
+"""Private, explicitly started Meet avatar controller. One local process per participant."""
+
+import base64
+import hashlib
+import io
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+STATE = Path.home() / ".local/state/ananta/trio"
+ORIGIN = "https://webrtc.ananta.de"
+ROLES = ("Ananta", "Luna", "Infinity")
+
+
+def video(role):
+    frames = []
+    for path in sorted((HERE / "assets" / role / "idle").glob("*.png")):
+        frame = Image.new("RGB", (256, 256), "#093b37")
+        art = Image.open(path).convert("RGBA")
+        art.thumbnail((200, 202))
+        frame.paste(art, ((256 - art.width) // 2, 9), art)
+        draw = ImageDraw.Draw(frame)
+        draw.text((128, 231), role + "  ·  KI", fill="#b9fada", anchor="mm",
+                  font=ImageFont.truetype("DejaVuSans-Bold.ttf", 17))
+        frames.extend([frame.tobytes()] * 3)
+    if not 2 <= len(frames) <= 120:
+        raise ValueError("frames")
+    data = subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "rawvideo", "-s", "256x256", "-pix_fmt", "rgb24", "-r", "12",
+         "-i", "pipe:0", "-an", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p",
+         "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"],
+        input=b"".join(frames), capture_output=True, timeout=12, check=True).stdout
+    return dict(mp4=base64.b64encode(data).decode(), frames=len(frames), sha256=hashlib.sha256(data).hexdigest(),
+                repeatMode="loop", originKind="generated", classification="synthetic")
+
+
+def active_room(status, role):
+    room = status.get("links", {}).get(role)
+    if (role not in ROLES or not status.get("signedIn") or not room
+            or not any(r.get("roomId") == room for r in status["rooms"])
+            or not any(c.get("roomId") == room and c.get("state") == "online" for c in status["connections"])):
+        raise PermissionError("offline")
+    return room
+
+
+def jpeg(encoded):
+    with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as im:
+        if im.format != "JPEG" or im.size != (640, 360):
+            raise ValueError("frame")
+        im.verify()
+    return encoded
+
+
+def run(role):
+    import fcntl
+
+    if role not in ROLES:
+        raise PermissionError("role")
+    lock = (STATE / f"meet-video-{role}.lock").open("a")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    path = STATE / "meet-publisher.json"
+    if path.is_symlink() or path.stat().st_mode & 0o077:
+        raise PermissionError("settings")
+    cfg = json.loads(path.read_text())
+    sys.path[:0] = [str(ROOT), cfg["bridge"]]
+    import ui_helper
+    from sqlmodel import Session, create_engine
+
+    from agent.models.meet_contract import MeetingBinding, MeetProfile
+    from agent.services.meet_binding_service import MeetBindingService
+    from agent.services.meet_machine_grant import MeetMachineGrantIssuer
+    from agent.services.meet_turn_service import MeetTurnService
+    from agent.services.project_access_authority import SqlProjectAccessAuthority
+    from agent.services.source_control_access_policy import HubSourcePrincipal
+
+    def current():
+        session = ui_helper.session_info()
+        if not session or session["sub"] != cfg["owner"]:
+            raise PermissionError("owner")
+        found = active_room(ui_helper.owner_rooms(), role)
+        if found != cfg["room"] or role not in cfg["roles"]:
+            raise PermissionError("room")
+        return found
+
+    room = current()
+    tenant, project = cfg["tenant"], cfg["project"]
+    engine = create_engine("sqlite:///" + str(STATE / "hub/data/trio.db"))
+    access = SqlProjectAccessAuthority(session_factory=lambda: Session(engine))
+    principal = HubSourcePrincipal(cfg["principal"], tenant, project, frozenset())
+
+    class BoundRoom:
+        def get(self, tenant_id, project_id, task):
+            if (tenant_id, project_id, task) != (tenant, project, "") or current() != room:
+                raise PermissionError("scope")
+            return MeetingBinding(revision=1, room_id=room)
+
+    binding = MeetBindingService(MeetProfile(ORIGIN), BoundRoom(), access, None)
+    issuer = MeetMachineGrantIssuer(cfg["issuer"], cfg["key"], key_id=cfg["kid"])
+    service = MeetTurnService(binding, None, None, [(tenant, project)], grant_issuer=issuer)
+    identity = {key: secrets.token_hex(16) for key in ("task_id", "session_id", "runtime_id", "lease_id")}
+    caps = ["avatar.publish"]
+    if cfg.get("screen") is True:
+        caps.append("screen.publish")
+
+    def grant():
+        return service.companion_grant(principal, project, caps, identity)["grant"]
+
+    initial = grant()
+    clip = video(role)
+    child = subprocess.Popen(["node", str(HERE / "meet_participant.cjs")], stdin=subprocess.PIPE, text=True,
+                             env={**os.environ, "NODE_PATH": cfg["modules"]})
+    mutex = threading.Lock()
+    done = threading.Event()
+
+    def send(**item):
+        with mutex:
+            child.stdin.write(json.dumps(item) + "\n")
+            child.stdin.flush()
+
+    def consume():
+        try:
+            for line in os.fdopen(os.dup(sys.stdin.fileno()), "rb"):
+                item = json.loads(line)
+                if item == {"op": "stop"}:
+                    break
+                if item == {"op": "clear"}:
+                    send(op="clear")
+                elif cfg.get("screen") is True and item.get("op") == "frame" and len(line) < 400000:
+                    send(op="frame", jpeg=jpeg(item["jpeg"]))
+        finally:
+            done.set()
+
+    try:
+        send(op="start", room=room, grant=initial, session=identity["session_id"], clip=clip, screen=len(caps) == 2)
+        threading.Thread(target=consume, daemon=True).start()
+        renewal = time.monotonic() + 210
+        check = time.monotonic() + 12
+        while not done.wait(0.5) and child.poll() is None:
+            if time.monotonic() >= check:
+                current()
+                binding.require_write_access(principal, project)
+                send(op="authorized")
+                check = time.monotonic() + 12
+            if time.monotonic() >= renewal:
+                send(op="renew", grant=grant())
+                renewal = time.monotonic() + 210
+    finally:
+        if child.poll() is None:
+            child.stdin.close()
+            try:
+                child.wait(5)
+            except subprocess.TimeoutExpired:
+                child.terminate()
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        run(sys.argv[1])
+    except Exception as exc:
+        print(json.dumps({"state": "unavailable", "reason": type(exc).__name__}), flush=True)
+        sys.exit(1)

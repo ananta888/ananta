@@ -154,7 +154,8 @@ partial class Trio
             if (meter == null) return;
             meterMode = JevMode;
             meterPaused = LivePaused;
-            meterTitle.Text = names[id] + " · " + liveNames[providerIndex] + " · " + (jevMove ? labels[meterMode] : "Hinweise");
+            bool shared = shareView != null && shareView.IsChecked == true;
+            meterTitle.Text = (shared ? "MEET · " : "") + names[id] + " · " + liveNames[providerIndex] + " · " + (jevMove ? labels[meterMode] : "Hinweise");
             meterAmount.Text = meterPaused ? "Aufnahme pausiert" :
                 LiveLocal ? "Lokal · " + localReplies + " Antworten · 0 USD" :
                 "≈ " + Price(jevSessionTokens) + " USD · " + jevSessionTokens.ToString("N0") + " Tok.";
@@ -213,7 +214,7 @@ partial class Trio
             config.Children.Add(row);
             jevInfo = Label("");
             config.Children.Add(jevInfo);
-            config.Children.Add(Label("Start schließt die Einstellungen. Nur bei Jev gehen Live-Bilder an TypeSafe. Lokale Modelle bleiben auf diesem PC. Zum Wechsel Live stoppen. Manuelle Bilder haben unten eine eigene Auswahl."));
+            config.Children.Add(Label("Start schließt die Einstellungen. Jev sendet an TypeSafe. Meet teilt das Sichtfeld nur nach separater Freigabe. Zum Wechsel Live stoppen. Manuelle Bilder haben unten eine eigene Auswahl."));
             liveProvider.SelectionChanged += (s, e) => { if (!jevOn) { SaveJev(); ShowJev(); } };
             ShowJev();
         }
@@ -276,6 +277,7 @@ partial class Trio
             CloseMeter();
             jevSpace = "stay"; jevAdviceMode = -1;
             jevEpoch++; jevOn = false; jevLast = null;
+            if (shareView != null) shareView.IsChecked = false;
             if (jevMove && following != this) { tx = x; ty = y; }
             if (!pets.Exists(p => p.jevOn)) ExcludePets(false);
             jevMessage = jevBusy ? "Aus · letzte Anfrage läuft aus" : "Aus";
@@ -368,6 +370,9 @@ partial class Trio
                                                   : F.Cursor.Position) : "unknown";
             var last = jevLast;
             JevFrame frame = null;
+            int revision = viewRevision;
+            bool publish = videoReady && shareView.IsChecked == true;
+            string captured = null;
             try
             {
                 var png = await Task.Run(() => {
@@ -376,10 +381,17 @@ partial class Trio
                         using (var g = D.Graphics.FromImage(bmp))
                             g.CopyFromScreen(view.Location, D.Point.Empty, view.Size, D.CopyPixelOperation.SourceCopy);
                         frame = new JevFrame(bmp, view);
-                        return frame.Changed(last) ? EncodeJev(bmp) : null;
+                        bool changed = frame.Changed(last);
+                        string encoded = changed || publish ? EncodeJev(bmp) : null;
+                        if (publish) captured = encoded.Split(',')[1];
+                        return changed ? encoded : null;
                     }
                 });
                 if (!CanJev(ticket)) return;
+                if (publish && revision == viewRevision && videoReady && shareView.IsChecked == true) {
+                    snapshot = captured;
+                    snapshotExpires = DateTime.UtcNow.AddSeconds(jevSeconds + 2);
+                }
                 if (png == null)
                 {
                     if (jevLast.area != view) jevLast = frame;
@@ -442,6 +454,7 @@ partial class Trio
             {
                 var box = new D.Rectangle(-1203, 5, 640, 360);
                 using (var g = D.Graphics.FromImage(bmp)) g.Clear(D.Color.White);
+                CheckMeetFrame(bmp);
                 var a = new JevFrame(bmp, box);
                 if (!a.Changed(null) || new JevFrame(bmp, box).Changed(a)) throw new Exception("Jev identical");
                 box.Offset(90, 23);

@@ -559,7 +559,7 @@ partial class Trio
                 timer.Tick += (o, e) =>
                 {
                     var now = DateTime.Now;
-                    foreach (var p in pets) p.PlaceMeter();
+                    foreach (var p in pets) { p.PlaceMeter(); p.MeetTick(); }
                     if (Selecting)
                     {
                         DrawSelection();
@@ -593,8 +593,11 @@ partial class Trio
                     };
                 }
                 if (!smoke) StartLink();
-                if (args.Length > 0 && args[0] == "--meet")
+                if (args.Length > 0 && (args[0] == "--meet" || args[0] == "--meet-avatar"))
+                {
                     pets[1].OpenMeetPairing();
+                    if (args[0] == "--meet-avatar") pets[1].JoinVideo();
+                }
                 else if (args.Length > 0 && args[0] == "--settings")
                     pets[1].Open(2);
                 timer.Start();

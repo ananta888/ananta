@@ -52,6 +52,7 @@ partial class Trio
                 {
                     meetView = new MeetPairingView(names[id]);
                     meetSection.Content = meetView.Root;
+                    VideoPanel(meetView.Root);
                 }
                 else meetView.Update();
             };

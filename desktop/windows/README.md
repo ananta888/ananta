@@ -12,6 +12,17 @@ Die Zuordnung betrifft das Second Brain des Meet-Raums. Sie startet keinen Audio
 
 Erfordert die separat installierte persönliche Meet-Bridge in Ubuntu unter `~/Projekte/Ananta/second-brain-pilot/letters/meet_bridge/ui_helper.py`. Der Desktop verwendet deren JSON-Schnittstelle über Standard-Ein- und -Ausgabe. Zugangsdaten und Bridge-Zustand bleiben außerhalb des Repositories.
 
+### Eigener Teilnehmer und Freigabe
+
+**Mit Avatar beitreten** startet für die gewählte, gekoppelte Schlange eine eigene KI-Sitzung mit animiertem WebRTC-Video. Der Server vergibt den KI-Namen. Das Video zeigt den individuellen Namen. `--meet-avatar` startet Anantas Beitritt direkt. Kamera und Mikrofon bleiben aus.
+
+- **Arbeitsstatus und Aufgabentitel teilen** zeigt den aktuellen Modus oder eine Tätigkeit wie „Bearbeitet Anfrage“. Optional vorher einen kurzen öffentlichen Aufgabentitel eingeben. Chatverlauf, RAG-Dokumente und Modellantworten werden dafür nicht ausgelesen.
+- **Live-Sichtfeld teilen** setzt eine laufende Live-Unterstützung voraus. Zuerst Modell, Ausschnitt und Intervall wählen, Live starten und die Raumwahl wieder öffnen. Die Auswahl kann den **ganzen Monitor** umfassen. Nach dem Schließen der Einstellungen sehen alle Teilnehmer das nächste Live-Bild. Auch bei lokalem Modell verlässt dieses Bild den Rechner. Es gibt keine zusätzliche Aufnahme oder Modellanfrage. Das jeweilige Bild bleibt bis zum nächsten Intervall sichtbar. Während der Aufnahme-Pause wird es aus der Freigabe entfernt.
+- Beide Schalter starten aus. Zusammen ergeben sie eine zweite Videospur mit Bild und Statuszeile. **Live stoppen** beendet die Bildfreigabe. Ein separat freigegebener Arbeitsstatus bleibt aktiv. **Meet verlassen** beendet beide Spuren. Bei Ablauf der Anmeldung erneut anmelden und manuell beitreten.
+
+Voraussetzungen in Ubuntu sind die Meet-Bridge, die lokale Hub-Datenbank, Python mit Pillow und Hub-Abhängigkeiten, FFmpeg mit libx264, DejaVu Sans und Node mit Playwright und Chromium. Die private Betreiberdatei `~/.local/state/ananta/trio/meet-publisher.json` (0600) enthält die Pfade `bridge`, `modules` und `key` (Verweis auf den Hub-Signaturschlüssel), `kid`, `issuer`, `tenant`, `project`, `principal`, den Kontobezug `owner`, die feste private Raum-ID `room`, die Liste `roles` und das boolesche Recht `screen`. Das Projekt benötigt serverseitig `avatar.publish` sowie für beide optionalen Freigaben `screen.publish`. Pro Rolle wird nur eine Sitzung zugelassen. Zugangsdaten und Bilddaten gehören nicht ins Repository.
+
+
 ## Bewegung und Live-Modell pro Schlange
 
 **Konfiguration → Bewegung** übernimmt den Modus sofort. Auch bei geöffneten Einstellungen kann die Figur folgen. Live-Bilder pausieren dabei. Unter **Live-Unterstützung** wählt jede Schlange unabhängig TypeSafe Jev oder ein lokales Modell (Qwen3-VL, Inkling 2 Mini, Qwen4, Nanbeige). Ein Start schließt die Einstellungen. Zum Wechsel die Live-Sitzung stoppen. Manuelle Bildentscheidungen, Bildchat und gemeinsame Erkundung haben eigene Einstellungen.
