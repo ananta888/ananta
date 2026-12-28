@@ -31,3 +31,9 @@ Im Tab **Live-Scan** wählt man die Aufteilung und das Aufnahmeverfahren. Standa
 4. Über **Serie beenden & prüfen** Seiten auswählen, neu scannen oder verschieben. Vor Bestätigung bleiben Bilder im Arbeitsspeicher. Ein Neuladen verwirft die Entwürfe. Der Direktimport läuft erst nach **Geprüft · ans Second Brain senden**. Für die zusätzliche manuelle Paketverschlüsselung die normale Dokumentenerkennung nutzen.
 
 Die lokale Kameraprüfung startet ab 680 Pixeln an der kurzen Videokante. Der Scanner ist auf maximal zehn Seiten pro Serie und 16 MB pro Dokument ausgelegt. Der Test in test/second-brain-meet-scanner.browser.test.js verwendet einen simulierten Kamerastream und echte Browser-OCR, einen privaten Test-Raum sowie einen temporären Tresor.
+
+## Durchziehen ↑
+
+Für eine Webcam oder die Handykamera im Querformat unter **Live-Scan** die Aufnahmeart **Durchziehen ↑** und die gewünschte Kamera wählen. Erst die obere Blattkante zeigen, links und rechts etwas möglichst dunklen Hintergrund lassen. Sobald der Scanner Text meldet, das Blatt langsam nach oben ziehen. Abstand und Ausrichtung beibehalten, bis die untere Kante sichtbar ist. Nach dem Haken folgt das nächste Blatt. Der Direktimport erfordert wie bisher eine abschließende Prüfung.
+
+Die Erkennung sucht helles Papier mit dunklen Textzeilen. Sie identifiziert keine Personen. Überlappende Aufnahmen werden anhand der Schrift ausgerichtet und bevorzugt zwischen Zeilen zusammengesetzt. Die OCR-Konfidenz bezieht sich hier auf das zusammengesetzte Bild. Bei zu wenig Text, großen leeren Bereichen, Drehungen oder zu wenig Überlappung kann der Abgleich scheitern. Die Vorschau vor der Freigabe auf fehlende oder doppelte Zeilen prüfen. Für kurze oder fast leere Seiten die Aufnahmeart Mehrfachaufnahme verwenden.
