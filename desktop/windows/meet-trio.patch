@@ -434,3 +434,22 @@ index 71b5e4e..25d1d01 100644
            this.addChat(peer.name, modern.text, false, { messageId: modern.messageId, replyTo: modern.replyTo, machine: modern.senderKind === "machine" });
            for (const subscriber of this.machineChatSubscribers) {
              try { subscriber(modern); } catch { /* Endpoint failure must not disable peer transport. */ }
+diff --git a/frontend/src/app/webrtc/publication-sender-pool.ts b/frontend/src/app/webrtc/publication-sender-pool.ts
+index f8520f8..779569b 100644
+--- a/frontend/src/app/webrtc/publication-sender-pool.ts
++++ b/frontend/src/app/webrtc/publication-sender-pool.ts
+@@ -22,7 +22,13 @@ export class PublicationSenderPool {
+       && transceivers.some(t => t.sender === slot.sender && t.direction !== "stopped" && t.currentDirection !== "stopped"));
+     if (!slot) {
+       if (slots.length >= this.maxSlots) throw new Error("sender_slot_limit");
+-      const sender = pc.addTrack(track, stream), created: Slot = { sender, kind: track.kind, state: "active" };
++      // A late return voice must not adopt a negotiated inbound-only audio sender.
++      // A new send-only m-line lets configure() install protection before negotiation.
++      const inboundAudio = track.kind === "audio" && transceivers.some(t =>
++        t.receiver?.track?.kind === "audio" && !t.sender.track && t.currentDirection === "recvonly");
++      const sender = inboundAudio ? pc.addTransceiver(track, {direction:"sendonly", streams:[stream]}).sender
++        : pc.addTrack(track, stream);
++      const created: Slot = { sender, kind: track.kind, state: "active" };
+       slots.push(created);
+       try { configure(sender); }
+       catch (error) { this.release(pc, sender); throw error; }

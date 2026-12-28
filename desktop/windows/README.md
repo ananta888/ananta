@@ -272,3 +272,9 @@ Getestet wurde der llama.cpp-vision-decision-Fork inkling2 mit Stand 069490abb. 
 ## Sprache
 
 Chat und Analyse bieten im Schnellfenster und im großen Fenster **Diktieren** und **Vorlesen**. Die Konfiguration jeder Schlange enthält einen Schalter für automatisches Vorlesen. Nach einer Änderung die Einstellungen speichern. Das Sprachfenster funktioniert unabhängig davon, ob Firefox geöffnet ist. Es verwendet das gemeinsame lokale [Sprachmodul und die dort beschriebenen Windows-Abhängigkeiten](../firefox/README.md#diktat-und-vorlesen-ab-03).
+
+### Anantas lokale Stimme
+
+Whisper erkennt Sprache. Für Anantas Antworten und zum Vorlesen startet Windows in WSL Ubuntu den Piper-Helfer unter `~/Projekte/Ananta/ananta/desktop/windows/trio_tts.py`. Er nutzt die Python-Umgebung `~/Daten/whisper-decision-data/tts-venv` mit piper-tts und das [deutsche Kerstin-Modell](https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE/kerstin/medium) mit den Dateien `de_DE-kerstin-medium.onnx` und `de_DE-kerstin-medium.onnx.json` unter `~/KI-Modelle/Basismodelle/Audio/Piper-Stimmen`. Bei einem Fehler übernimmt die deutsche Windows-Stimme Katja, sofern installiert. Infinity und Luna behalten ihre Windows-Stimmen.
+
+Für die erste gesprochene Antwort in Meet wird eine eigene ausgehende WebRTC-Spur eingerichtet, wenn die Mikrofonspur schon für den Empfang verhandelt wurde. Nach dem Update den Raum neu laden und „Mit Ananta sprechen“ aktivieren.

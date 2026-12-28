@@ -90,3 +90,21 @@ def test_paired_phone_voice(monkeypatch):
     assert send(op="read", text="Test").data == b"wave"
     pair.stop()
     assert send(op="read", text="Test").status_code == 401
+
+
+def test_kerstin_pcm_wrapper(monkeypatch):
+    def run(args, **kw):
+        assert kw["input"] == "Grüße".encode()
+        assert "Grüße" not in args and kw["check"]
+        return SimpleNamespace(stdout=bytes(44100))
+
+    monkeypatch.setattr(voice.subprocess, "run", run)
+    with wave.open(io.BytesIO(voice.local_neural_wav("Grüße"))) as wav:
+        assert wav.getparams()[:4] == (1, 2, 22050, 22050)
+
+
+@pytest.mark.parametrize("data", [b"", bytes(4411)])
+def test_kerstin_invalid_audio(monkeypatch, data):
+    monkeypatch.setattr(voice.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=data))
+    with pytest.raises(ValueError):
+        voice.local_neural_wav("Hallo")

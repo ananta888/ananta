@@ -10,7 +10,7 @@ using System.Windows.Controls;
 partial class Trio
 {
     static bool voiceBusy;
-    static readonly string[] speakerNames = { "Stefan", "Katja", "Hedda" };
+    static readonly string[] speakerNames = { "Stefan", "Kerstin", "Hedda" };
 
     static string VoiceCommand(int pet, bool record, string message)
     {

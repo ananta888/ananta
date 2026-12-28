@@ -18,7 +18,31 @@ MAX_SECONDS = 45
 ROOT = Path.home() / "Projekte/Lokale-KI-Windows"
 
 
+def local_neural_wav(text):
+    result = subprocess.run(
+        ["wsl.exe", "-d", "Ubuntu", "--cd", "~", "--exec",
+         "./Daten/whisper-decision-data/tts-venv/bin/python", "-I",
+         "Projekte/Ananta/ananta/desktop/windows/trio_tts.py"],
+        input=text.encode("utf-8"), capture_output=True, check=True, timeout=22,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    raw = result.stdout
+    if not 4410 <= len(raw) <= 22050 * 90 * 2 or len(raw) % 2:
+        raise ValueError("invalid speech samples")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as out:
+        out.setparams((1, 2, 22050, 0, "NONE", ""))
+        out.writeframes(raw)
+    return buf.getvalue()
+
+
 async def synthesize(role, text):
+    if role == "ananta" and sys.platform == "win32":
+        try:
+            return await asyncio.to_thread(local_neural_wav, text)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass  # Keep the built-in Windows voice available without WSL.
+
     from winrt.windows.media.speechsynthesis import SpeechSynthesizer
     from winrt.windows.storage.streams import DataReader
 
