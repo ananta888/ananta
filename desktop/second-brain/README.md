@@ -129,3 +129,15 @@ Die 63 Bildkacheln bleiben intern für die Detailkarte erhalten. In „Übersich
 Das Ziel lässt sich während der Aufnahme ändern. Grün bedeutet, dass jede erwartete Zeile im erkannten Block den Zielwert erreicht hat. Eine fehlende Zeile hält den Block offen. Widersprüchliche Ziffernfolgen bleiben zur Prüfung markiert. Offene Blöcke können über die Liste oder auf der A4-Karte fixiert und durch erneutes Tippen gelöst werden. Ein Block wird zunächst mit zwei verschiedenen lokalen Bildaufbereitungen untersucht, sofern nötig. Für weitere Versuche braucht er neue Bilddetails. Die Auswertung kann derweil andere offene Blöcke lesen. Die Schaltfläche „Prüfen“ erlaubt einen bewussten Abschluss mit offenen Blöcken. Die Prüfung speichert noch nichts im Second Brain. Die Live-Blockwerte und die abschließende Gesamtseiten-OCR sind unterschiedliche Messungen.
 
 Bei einem größeren Positionssprung sucht der Scanner mit verkleinerten Kontrastbildern über verschiedene Maßstäbe und Versätze. Nur geometrisch bestätigte Treffer dürfen die Karte verändern. Während die Zuordnung pausiert, kann die OCR auf dem vorhandenen Bild weiterarbeiten. Das Wiederfinden wird in test/atlas-motion.test.js mit einem künstlichen Blatt geprüft. test/form-layout.test.js deckt unter anderem Absatzbildung, schwache und fehlende Zeilen sowie widersprüchliche Zahlen ab.
+
+### Live-Blöcke und Jev ab v31
+
+Unter Live-Scan in „Übersicht & Details“ zeigt die Kamera die Rahmen der vermuteten Absätze, Überschriften, Zeilen und Formularfelder. Blau bedeutet noch ungeprüft. Ein dicker Rahmen markiert den Fokus, dünne Striche die Zeilen eines Absatzes. Orange Unterstreichungen markieren unsichere Wörter vor dem zweiten Durchgang. Beim erneuten Lesen schärft der Scanner diese Stellen in einer Kopie und liest die schwächste Zeile mit Wortkontext. Die Gesamtprüfung liest weiterhin die Seite. Konfidenzen sind Schätzungen. Bei der Übersicht können viele vorläufige Fragmente entstehen.
+
+In „Durchziehen“ und „Übersicht & Details“ einen Jev-Modus wählen und „Live an TypeSafe senden“ einschalten. Ein Moduswechsel oder Kamerastopp beendet die Freigabe. Bereits versandte Ausschnitte können nicht zurückgerufen werden. Die lokale OCR läuft in jedem Modus.
+
+- Nur Messwerte übermittelt vier Stufen zu Bewegung, Neigung, Überlappung und OCR-Qualität.
+- Bild übermittelt den aktuellen OCR-Bildausschnitt als JPEG. Der sichtbare Inhalt kann persönliche Daten enthalten.
+- Bild + OCR ergänzt bis zu acht Zeilen aus demselben Ausschnitt. Bei gemeldetem Widerspruch bleibt der A4-Block zur Prüfung offen. Jev kann Text weder ersetzen noch seine OCR-Konfidenz erhöhen.
+
+Der Live-Bildmodus nutzt die lokale Dokumenten-Bridge mit scan_vision.py. Jev erhält eine Auswahlfrage zur Lesbarkeit und bei Bedarf eine zweite zum exakten Textvergleich einschließlich Zahlen und Satzzeichen. Identische Bilddaten werden pro Blatt und Modus dedupliziert. Frühestens alle drei Sekunden startet ein Bildversuch. Das Budget zählt auch fehlgeschlagene Versuche. Verbrauch und Hochrechnung beruhen auf den von TypeSafe gemeldeten Tokens und den im Anbieteradapter hinterlegten Preisen.
