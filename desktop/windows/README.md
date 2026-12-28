@@ -1,8 +1,20 @@
 # Ananta für Windows 11
 
+## Bewegung und Live-Modell pro Schlange
+
+**Konfiguration → Bewegung** übernimmt den Modus sofort. Auch bei geöffneten Einstellungen kann die Figur folgen. Live-Bilder pausieren dabei. Unter **Live-Unterstützung** wählt jede Schlange unabhängig TypeSafe Jev oder ein lokales Modell (Qwen3-VL, Inkling 2 Mini, Qwen4, Nanbeige). Ein Start schließt die Einstellungen. Zum Wechsel die Live-Sitzung stoppen. Manuelle Bildentscheidungen, Bildchat und gemeinsame Erkundung haben eigene Einstellungen.
+
+Der lokale Weg nutzt ausschließlich llama.cpp über die Hub-Aufgabe `trio-live-v1` mit `local_only=true`. Der Hub muss diese Aufgabe neben `screen-region-v1` in `VISION_DECISION_SCHEMAS` zulassen. Ein belegter Runner oder ein fehlendes Modell löst keinen Wechsel zur Cloud aus.
+
+## Second Brain pro Schlange
+
+Unter **Konfiguration → Second Brain · Quellen und RAG-Chat** Volltext (FTS5), semantische Treffer (LightRAG), beide oder keine auswählen. Beim Öffnen zeigt das Panel den Status des lokalen Brief-Tresors. Dieser muss als lokaler Dienst auf 127.0.0.1:17696 mit einer privaten Token-Datei unter `~/.local/state/second-brain-letters/local-token` laufen. Das Panel filtert die zusammengeführte Trefferliste des Tresors nach Suchverfahren. Nur gewählte Treffer gelangen an den lokalen Qwen3-4B-Runner auf Port 1234. Ein offline geschalteter LightRAG-Index wird nicht automatisch gestartet.
+
+Das eigene Chatfenster hält den Verlauf pro Figur nur bis zum Schließen oder Quellenwechsel. Die letzten drei Fragerunden dienen als Kontext. Live-Aufnahmen pausieren während dieses Fensters. Der normale Chat und die Browserkopplung erhalten keine RAG-Nachrichten. Der Chat hat keinen Cloud-Ersatz.
+
 ## Jev Live für die Windows-Schlangen
 
-Mit **Jev mit Bewegungsmodus koppeln** bekommt Jev bei jeder Bildänderung den aktuellen Modus und bei Folgen, Vorhersage und Lauern die grobe Zielregion im Bild. Außerhalb des Ausschnitts wird keine Position mitgeteilt. Die lokale Bewegung läuft zwischen den Antworten weiter. Bei Moduswechsel gilt die neue Jev-Empfehlung mit dem nächsten geänderten Bild.
+Mit **Modell mit Bewegung koppeln** bekommt Jev bei jeder Bildänderung den aktuellen Modus und bei Folgen, Vorhersage und Lauern die grobe Zielregion im Bild. Außerhalb des Ausschnitts wird keine Position mitgeteilt. Die lokale Bewegung läuft zwischen den Antworten weiter. Bei Moduswechsel gilt die neue Jev-Empfehlung mit dem nächsten geänderten Bild.
 
 - **Spielerisch** bewegt sich innerhalb der freien Ecke, die Jev ausgewählt hat.
 - **Maus folgen** nutzt Jevs Seitenwahl für den Abstand zum Zeiger.
@@ -12,7 +24,7 @@ Mit **Jev mit Bewegungsmodus koppeln** bekommt Jev bei jeder Bildänderung den a
 
 Die kleine Anzeige an jeder aktiven Schlange zeigt den Modus, geschätzte Live-Kosten in USD und die Eingabetokens seit dem letzten Start dieser Schlange. Sie ignoriert Klicks und ist von der Aufnahme ausgeschlossen. Manuelle Bildanfragen zählen separat und sind in dieser Schätzung nicht enthalten. Die Konfiguration zeigt den gespeicherten Gesamtstand.
 
-Unter **Konfiguration → Jev Live** je Schlange eine Umgebung von 640 × 360 bis 1600 × 1000 Pixeln oder den gesamten Monitor der Figur wählen. Jev kann zusätzlich einen freien Platz für die Figur vorschlagen. **Live starten** aktiviert nur diese Figur für die laufende Sitzung. Das Fenster schließen. Die Prüfung beginnt mit einem Bild und läuft frühestens alle 1, 2, 3, 5, 10, 15, 30 oder 60 Sekunden. Während eine Antwort aussteht, wird keine Aufnahme angestaut. **Live stoppen** beendet eine Figur, das Tray-Menü **Jev Live · alle stoppen** beendet alle. Eine bereits gestartete Anfrage kann noch Kosten verursachen.
+Unter **Konfiguration → Live-Unterstützung** je Schlange eine Umgebung von 640 × 360 bis 1600 × 1000 Pixeln oder den gesamten Monitor der Figur wählen. Jev kann zusätzlich einen freien Platz für die Figur vorschlagen. **Jev Live starten** aktiviert nur diese Figur für die laufende Sitzung und schließt das Fenster. Die Prüfung beginnt mit einem Bild und läuft frühestens alle 1, 2, 3, 5, 10, 15, 30 oder 60 Sekunden. Während eine Antwort aussteht, wird keine Aufnahme angestaut. **Live stoppen** beendet eine Figur, das Tray-Menü **Jev Live · alle stoppen** beendet alle. Eine bereits gestartete Anfrage kann noch Kosten verursachen.
 
 Bei jeder erkannten Änderung wird das ganze gewählte Bild bis 1280 Pixel Kantenlänge an TypeSafe übermittelt. Auch private Inhalte im Sichtfeld können enthalten sein. Die Schlangen werden aus der Aufnahme ausgeschlossen. Der Vergleich nutzt ein Raster von vier Pixeln, berücksichtigt überlappende Ausschnitte bei Bewegung und ignoriert kleine Unterschiede. Einzelne Details können dabei übersehen werden. Bei zu wenig Überlappung zählt der neue Bereich als Änderung. Animationen und Videos können jede Prüfung auslösen. Der Prozess hält das Vergleichsraster im Speicher und löscht es beim Stopp. Live-Bilder gelangen nicht ins Diagnosearchiv.
 

@@ -165,7 +165,7 @@ partial class Trio
             proc.StandardInput.BaseStream.Write(payload, 0, payload.Length);
             proc.StandardInput.Close();
             var output = proc.StandardOutput.ReadToEndAsync();
-            if (!proc.WaitForExit(op == "picture" ? 280000 : op == "vision" ? 240000 : 115000))
+            if (!proc.WaitForExit(op == "brain_chat" ? 130000 : op == "picture" ? 280000 : op == "vision" ? 240000 : 115000))
             {
                 proc.Kill();
                 throw new IOException();
@@ -345,11 +345,12 @@ partial class Trio
                 menu.Items.Add(it);
             };
             add("Schnellchat", () => Quick(false));
+            add("Second Brain · RAG-Chat", () => ShowSecondBrain());
             add("Schnellanalyse", () => Quick(true));
             add("Großes Fenster", () => Open(0));
             add("Konfiguration", () => Open(2));
-            if (jevOn) add("Jev Live stoppen", StopJevLive);
-            else add("Jev Live konfigurieren …", () => Open(2));
+            if (jevOn) add("Live stoppen", StopJevLive);
+            else add("Live konfigurieren …", () => Open(2));
             add(exploring ? "Erkundung beenden und Karte löschen" : "Erkundung für alle drei erlauben …",
                 ToggleExplore);
             add("Sichtfeld um mich zeigen", () => BeginScope(true));
@@ -626,11 +627,17 @@ partial class Trio
             answer = Box(202, true);
             analysis.Children.Add(answer);
             var config = Tab("Konfiguration");
+            MotionPanel(config);
+            var brainOptions = new StackPanel();
+            BrainPanel(brainOptions);
+            var brainSection = new Expander { Header = "Second Brain · Quellen und RAG-Chat", Content = brainOptions,
+                                               Margin = new Thickness(5) };
+            brainSection.Expanded += (s, e) => RefreshBrain();
+            config.Children.Add(brainSection);
             JevPanel(config);
             ExplorePanel(config);
             VoiceSettings(config);
             MagicPanel(config);
-            MotionPanel(config);
             config.Children.Add(Label("Sichtfeld · Breite × Höhe in Pixeln"));
             buttons = Row();
             width = Box(42, false);
@@ -730,7 +737,7 @@ partial class Trio
                 values[9]=navigator;
                 int previousLive = liveModel;
                 if (!exploring) liveModel = liveSwitch.SelectedIndex;
-                try { StoreSettings(values); }
+                try { StoreSettings(values); SaveJev(); }
                 catch { liveModel = previousLive; throw; }
                 return true;
             }

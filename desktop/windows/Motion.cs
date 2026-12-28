@@ -233,7 +233,7 @@ partial class Trio
                 ResizePet((int)e.NewValue);
             };
             config.Children.Add(sizePicker);
-            config.Children.Add(Label("Bewegung · Ananta DSL v2"));
+            config.Children.Add(Label("Bewegung · wird sofort übernommen"));
             modePicker = new ComboBox { ItemsSource = labels, SelectedIndex = mode, Margin = new Thickness(5) };
             config.Children.Add(modePicker);
             modeInfo = Label("");
@@ -260,10 +260,31 @@ partial class Trio
                     modePicker.SelectedIndex == 2 || centerPicker.SelectedIndex == 2 ? Visibility.Visible
                                                                                      : Visibility.Collapsed;
             };
-            modePicker.SelectionChanged += (s, e) => describe();
+            modePicker.SelectionChanged += (s, e) =>
+            {
+                describe();
+                int n = modePicker.SelectedIndex;
+                if (n < 0 || n == mode || committed == null) return;
+                int[] next = (int[])committed.Clone();
+                next[6] = n;
+                try { StoreSettings(next); }
+                catch { modePicker.SelectedIndex = mode; note.Text = "Modus konnte nicht gespeichert werden."; return; }
+                mode = n;
+                ApplyModeChange();
+            };
             centerPicker.SelectionChanged += (s, e) => describe();
             describe();
         }
+        void ApplyModeChange()
+        {
+            pinned = false;
+            nextLurk = DateTime.MinValue;
+            jevAdviceMode = -1;
+            tx = x; ty = y;
+            change = DateTime.MinValue;
+            if (jevOn) ShowJev();
+        }
+        bool CanMoveInWindow { get { return !DeskVisible || tabs.SelectedIndex == 2; } }
         void SetMode(int n)
         {
             if (page == null)
@@ -289,7 +310,8 @@ partial class Trio
             var target = rule.kind == "fast_target" ? cursor.Ahead(lead, b) : point;
             int gap = (int)((slow ? rules.linger_distance : rules.follow_distance) * 7 * scale);
             bool directed = Guided && jevView.Contains(target) && jevSpace != "stay";
-            if (Guided && JevMode == 3 && jevSpace == "stay" && b.Contains((int)x + size/2, (int)y + size/2))
+            if (Guided && JevMode == 3 && jevSpace == "stay" && b.Contains((int)x + size/2, (int)y + size/2)
+                && Math.Abs(target.X-x-size/2) + Math.Abs(target.Y-y-size/2) < gap + 3*size)
             {
                 tx = x; ty = y;
                 return;

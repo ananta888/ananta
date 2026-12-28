@@ -15,8 +15,15 @@ def call():
     if role not in ("infinity", "ananta", "luna"):
         raise ValueError()
     body = req["body"]
+    if req["op"] == "brain_chat":
+        from brain_chat import handle
+
+        return {"value": handle(role, body)}
+    local_live = req["op"] == "vision" and body.get("local_live") is True
     live = req["op"] == "vision" and body.get("live_jev") is True
     jev = live or (req["op"] == "vision" and body.get("manual_jev") is True)
+    if local_live and (jev or body.get("gpu") not in ("qwen", "inkling", "qwen4", "nanbeige")):
+        raise ValueError()
     if req["op"] == "navigate":
         from navigation import decide
 
@@ -33,6 +40,15 @@ def call():
         else:
             path = "/v1/vision/decision"
             body = {"task": "screen-region-v1", "images": [body["image"]], "local_only": not jev}
+            if local_live:
+                body.update(task="trio-live-v1")
+                motion = req["body"].get("motion", "still")
+                anchor = req["body"].get("anchor", "unknown")
+                if motion not in ("play", "follow", "predict", "lurk", "still") or anchor not in (
+                    "unknown", "top_left", "top_right", "bottom_left", "bottom_right"
+                ):
+                    raise ValueError()
+                body["text"] = f"Mascot mode: {motion}. Pointer target quadrant: {anchor}."
             if jev:
                 body.update(runner="jev", manual_cloud=not live, live_cloud=live)
                 if live:
@@ -130,6 +146,14 @@ def call():
                 if source.get("provider") != "basalt" or source.get("model") != "qwen4-basalt":
                     return {"error": "basalt_offline"}
             field = data.get("fields", {}).get("surface", {})
+            if local_live:
+                runtime["confidence"] = field.get("probability") or 0
+                for name, fallback in (("space", "stay"), ("help", "quiet")):
+                    item = data.get("fields", {}).get(name, {})
+                    runtime[name] = (
+                        item["value"] if item.get("hub_action") == "confirm" and (item.get("probability") or 0) >= 0.6
+                        else fallback
+                    )
             if field.get("hub_action") in ("confirm", "act"):
                 return {"value": field.get("value"), **runtime}
             return {"value": "", **runtime}

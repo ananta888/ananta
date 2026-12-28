@@ -696,3 +696,12 @@ def test_local_screen_rejects_remote_runner(client, admin_auth_header, enabled):
         reply = _post(client, admin_auth_header, task="screen-region-v1", images=[_uri()], local_only=True)
     assert reply.status_code == 403
     assert not transport.calls
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_live_movement_rejects_remote_runner(client, admin_auth_header, enabled, local):
+    transport = Transport()
+    with enabled(_runtime(transport, chat=True, url="https://invalid.example")):
+        reply = _post(client, admin_auth_header, task="trio-live-v1", images=[_uri()], local_only=local)
+    assert reply.status_code == 403
+    assert not transport.calls

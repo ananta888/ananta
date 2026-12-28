@@ -346,7 +346,7 @@ partial class Trio
                     ty = y;
                 }
             }
-            else if (Guided && JevMode == 0 && !locked && !pinned && !DeskVisible && !win.IsMouseOver &&
+            else if (Guided && JevMode == 0 && jevSpace != "stay" && !locked && !pinned && CanMoveInWindow && !win.IsMouseOver &&
                      (F.Control.ModifierKeys & F.Keys.Control) == 0)
             {
                 // Play only inside the last free area, without polling Jev for each step.
@@ -358,7 +358,7 @@ partial class Trio
             { /* Explore already selected the next reachable cell. */
             }
             else if (!locked && !pinned && (F.Control.ModifierKeys & F.Keys.Control) == 0 && !win.IsMouseOver &&
-                     rule.kind != "no_action" && !DeskVisible)
+                     rule.kind != "no_action" && CanMoveInWindow)
             {
                 if (automatic)
                     Chase(m, now, rule, false);
@@ -482,7 +482,7 @@ partial class Trio
                 Add(menu, names[p.id] + " · Chat", () => item.Quick(false));
             }
             Add(menu, "Konfiguration · alle drei", () => pets[1].Open(2));
-            Add(menu, "Jev Live · alle stoppen", StopJev);
+            Add(menu, "Live · alle stoppen", StopJev);
             explorationItem = new F.MenuItem("Erkundung für alle drei erlauben …", (sender, e) => ToggleExplore());
             menu.MenuItems.Add(explorationItem);
             Add(menu, "Erkundungskarte leeren",

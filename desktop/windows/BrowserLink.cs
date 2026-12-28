@@ -231,9 +231,9 @@ partial class Trio
                 sizePicker.Value = value;
                 break;
             case 6:
-                mode = modePicker.SelectedIndex = value;
-                pinned = false;
-                nextLurk = DateTime.MinValue;
+                mode = value;
+                modePicker.SelectedIndex = value;
+                ApplyModeChange();
                 break;
             case 7:
                 center = centerPicker.SelectedIndex = value;

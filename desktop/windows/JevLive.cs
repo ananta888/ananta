@@ -89,7 +89,13 @@ partial class Trio
         DateTime jevDue, jevHintDue;
         string jevMessage = "Aus", previousHint;
         JevFrame jevLast;
-        ComboBox jevArea, jevRate;
+        ComboBox jevArea, jevRate, liveProvider;
+        static readonly string[] liveKeys = { "jev", "qwen", "inkling", "qwen4", "nanbeige" };
+        static readonly string[] liveNames = { "Jev", "Qwen3-VL", "Inkling 2", "Qwen4", "Nanbeige" };
+        int providerIndex, localReplies;
+        bool LiveLocal { get { return providerIndex != 0; } }
+        bool LivePaused { get { return pets.Exists(p => p.DeskVisible || p.Compact || p.InBrain || p.working || p.menuOpen); } }
+        bool meterPaused;
         CheckBox jevMotion;
         Button jevToggle;
         TextBlock jevInfo;
@@ -147,8 +153,11 @@ partial class Trio
         {
             if (meter == null) return;
             meterMode = JevMode;
-            meterTitle.Text = names[id] + " · Jev · " + (jevMove ? labels[meterMode] : "Hinweise");
-            meterAmount.Text = "≈ " + Price(jevSessionTokens) + " USD · " + jevSessionTokens.ToString("N0") + " Tok.";
+            meterPaused = LivePaused;
+            meterTitle.Text = names[id] + " · " + liveNames[providerIndex] + " · " + (jevMove ? labels[meterMode] : "Hinweise");
+            meterAmount.Text = meterPaused ? "Aufnahme pausiert" :
+                LiveLocal ? "Lokal · " + localReplies + " Antworten · 0 USD" :
+                "≈ " + Price(jevSessionTokens) + " USD · " + jevSessionTokens.ToString("N0") + " Tok.";
         }
         public void PlaceMeter()
         {
@@ -158,7 +167,7 @@ partial class Trio
                 if (meter.IsVisible) meter.Hide();
                 return;
             }
-            if (meterMode != JevMode) MeterText();
+            if (meterMode != JevMode || meterPaused != LivePaused) MeterText();
             var b = F.Screen.FromPoint(new D.Point((int)x+size/2,(int)y+size/2)).WorkingArea;
             double w = meter.Width*scale, h = meter.Height*scale;
             double u = Math.Max(b.Left, Math.Min(b.Right-w, x+(size-w)/2));
@@ -170,7 +179,11 @@ partial class Trio
         public bool JevRunning { get { return jevOn; } }
         void JevPanel(StackPanel config)
         {
-            config.Children.Add(Label("Jev Live · " + names[id] + " · TypeSafe Cloud"));
+            config.Children.Add(Label("Live-Unterstützung · " + names[id] + " · Modell für Bewegung und Hinweise"));
+            liveProvider = new ComboBox { Margin = new Thickness(4), ItemsSource = new[] {
+                "TypeSafe Jev · Cloud · kostenpflichtig", "Lokal · Qwen3-VL 2B",
+                "Lokal · Inkling 2 Mini", "Lokal · Qwen4 35B", "Lokal · Nanbeige 4.3 3B" }, SelectedIndex = 0 };
+            config.Children.Add(liveProvider);
             jevArea = new ComboBox { Margin = new Thickness(4), ItemsSource = new[] {
                 "Umgebung · 640 × 360", "Umgebung · 960 × 540", "Umgebung · 1280 × 720",
                 "Maximale Umgebung · 1600 × 1000", "Ganzer Monitor der Schlange" }, SelectedIndex = 1 };
@@ -178,15 +191,17 @@ partial class Trio
             jevRate = new ComboBox { Margin = new Thickness(4), ItemsSource =
                 Array.ConvertAll(intervals, n => "Änderungen prüfen · alle " + n + " s"), SelectedIndex = 3 };
             config.Children.Add(jevRate);
-            jevMotion = new CheckBox { Content = "Jev mit Bewegungsmodus koppeln · Still bleibt am Platz", IsChecked = true, Margin = new Thickness(5) };
+            jevMotion = new CheckBox { Content = "Modell mit Bewegung koppeln · Still bleibt am Platz", IsChecked = true, Margin = new Thickness(5) };
             config.Children.Add(jevMotion);
             try
             {
                 var a = Json().Deserialize<long[]>(File.ReadAllText(JevFile));
-                if (a.Length == 6 && a[0] >= 0 && a[0] < widths.Length && a[1] >= 0 && a[1] < intervals.Length)
+                if (a.Length >= 6 && a[0] >= 0 && a[0] < widths.Length && a[1] >= 0 && a[1] < intervals.Length)
                 {
                     jevArea.SelectedIndex = (int)a[0]; jevRate.SelectedIndex = (int)a[1];
                     jevMotion.IsChecked = a[2] == 1;
+                    if (a.Length >= 7 && a[6] >= 0 && a[6] < liveKeys.Length)
+                        liveProvider.SelectedIndex = (int)a[6];
                     jevCalls = a[3]; jevTokens = a[4]; jevOutput = a[5];
                 }
             }
@@ -198,7 +213,8 @@ partial class Trio
             config.Children.Add(row);
             jevInfo = Label("");
             config.Children.Add(jevInfo);
-            config.Children.Add(Label("Erstes Bild und Änderungen gehen kostenpflichtig an TypeSafe. Start gilt für diese Sitzung. Fenster schließen zum Beobachten. Keine Maus- oder Tastatureingaben."));
+            config.Children.Add(Label("Start schließt die Einstellungen. Nur bei Jev gehen Live-Bilder an TypeSafe. Lokale Modelle bleiben auf diesem PC. Zum Wechsel Live stoppen. Manuelle Bilder haben unten eine eigene Auswahl."));
+            liveProvider.SelectionChanged += (s, e) => { if (!jevOn) { SaveJev(); ShowJev(); } };
             ShowJev();
         }
         void SaveJev()
@@ -207,7 +223,7 @@ partial class Trio
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(JevFile));
                 File.WriteAllText(JevFile, Json().Serialize(new long[] { jevArea.SelectedIndex,
-                    jevRate.SelectedIndex, jevMotion.IsChecked == true ? 1 : 0, jevCalls, jevTokens, jevOutput }));
+                    jevRate.SelectedIndex, jevMotion.IsChecked == true ? 1 : 0, jevCalls, jevTokens, jevOutput, liveProvider.SelectedIndex }));
             }
             catch { jevMessage = "Kostenstand nur im Speicher"; }
         }
@@ -215,9 +231,15 @@ partial class Trio
         {
             if (jevInfo == null) return;
             MeterText();
-            jevArea.IsEnabled = jevRate.IsEnabled = jevMotion.IsEnabled = !jevOn;
+            liveProvider.IsEnabled = jevArea.IsEnabled = jevRate.IsEnabled = jevMotion.IsEnabled = !jevOn && !jevBusy;
             jevToggle.IsEnabled = jevOn || !jevBusy;
-            jevToggle.Content = jevOn ? "Live stoppen" : "Live starten";
+            jevToggle.Content = jevOn ? "Live stoppen" : liveProvider.SelectedIndex == 0 ? "Jev Live starten" : "Lokal starten";
+            if (liveProvider.SelectedIndex > 0)
+            {
+                jevInfo.Text = (jevOn ? "Live · Aufnahme bei offenem Fenster pausiert · " : "") + jevMessage +
+                    "\nLokal · " + localReplies + " Antworten · " + jevSkipped + " übersprungen · 0 USD API-Kosten";
+                return;
+            }
             jevInfo.Text = (jevOn ? "Aktiv · bei offenem Fenster pausiert · " : "") + jevMessage + "\n" +
                 jevCalls + " Live-Antworten · " + jevTokens + " Eingabe- und " + jevOutput + " Ausgabetokens" +
                 "\n≈ " + (jevTokens * usdPerMillion / 1000000m).ToString("F6") + " USD gesamt · " +
@@ -234,6 +256,8 @@ partial class Trio
                 if (!pets.Exists(p => p.jevOn)) ExcludePets(false);
                 jevMessage = "Kein Start · Schlangen nicht ausblendbar"; ShowJev(); return;
             }
+            providerIndex = liveProvider.SelectedIndex;
+            localReplies = 0;
             jevSpace = "stay"; jevAdviceMode = -1;
             jevEpoch++; jevOn = true; jevSkipped = 0; jevSessionTokens = 0;
             if (following != this) { tx = x; ty = y; }
@@ -242,6 +266,8 @@ partial class Trio
             jevDue = jevHintDue = DateTime.MinValue;
             previousHint = null;
             jevMessage = "bereit";
+            if (jevMove) pinned = false;
+            if (DeskVisible) desk.Hide();
             SaveJev(); ShowJev(); RefreshJevTray();
         }
         public void StopJevLive()
@@ -260,7 +286,7 @@ partial class Trio
             if (tray == null) return;
             string active = "";
             foreach (var pet in pets) if (pet.jevOn) active += " " + names[pet.id];
-            tray.Text = active == "" ? "Ananta · Desktop-Trio" : "Jev Live ·" + active;
+            tray.Text = active == "" ? "Ananta · Desktop-Trio" : "Live ·" + active;
         }
         static D.Rectangle JevBounds(D.Rectangle screen, D.Point center, int scope)
         {
@@ -284,7 +310,7 @@ partial class Trio
         {
             return jevOn && ticket == jevEpoch && !closing && !hidden && !reading && !Selecting &&
                    !exploring && win.IsVisible && !drag && !menuOpen && pointing == null &&
-                   !pets.Exists(p => p.DeskVisible || p.Compact || p.working || p.menuOpen);
+                   !LivePaused;
         }
         void JevAdvice(string kind, Dictionary<string, object> info, D.Rectangle area, D.Rectangle work)
         {
@@ -298,7 +324,7 @@ partial class Trio
             if (tip != "" && hint != previousHint && !quiet && DateTime.UtcNow >= jevHintDue && tray != null)
             {
                 jevHintDue = DateTime.UtcNow.AddSeconds(60);
-                tray.ShowBalloonTip(3000, names[id] + " · Jev", tip, F.ToolTipIcon.Info);
+                tray.ShowBalloonTip(3000, names[id] + " · " + liveNames[providerIndex], tip, F.ToolTipIcon.Info);
                 React(hint == "error" ? "failed" : "review");
             }
             previousHint = hint;
@@ -361,13 +387,25 @@ partial class Trio
                     return;
                 }
                 var info = new Dictionary<string, object>();
-                string kind = await Task.Run(() => Call("vision", id, new { image = png, live_jev = true, motion = modes[requestedMode], anchor = anchor }, null, info));
-                jevCalls++;
-                long tokens = Convert.ToInt64(info["input_tokens"]);
-                jevTokens += tokens;
-                jevSessionTokens += tokens;
-                jevOutput += Convert.ToInt64(info["output_tokens"]);
-                SaveJev();
+                bool local = LiveLocal;
+                string model = liveKeys[providerIndex];
+                string kind = await Task.Run(() => Call("vision", id, new {
+                    image = png, live_jev = !local, local_live = local, gpu = local ? model : "qwen",
+                    motion = modes[requestedMode], anchor = anchor }, null, info));
+                if (local)
+                {
+                    if (Convert.ToString(info["mode"]) == "jev") throw new IOException();
+                    localReplies++;
+                }
+                else
+                {
+                    jevCalls++;
+                    long tokens = Convert.ToInt64(info["input_tokens"]);
+                    jevTokens += tokens;
+                    jevSessionTokens += tokens;
+                    jevOutput += Convert.ToInt64(info["output_tokens"]);
+                    SaveJev();
+                }
                 if (ticket != jevEpoch) return;
                 jevLast = frame;
                 if (CanJev(ticket) && (!jevMove || requestedMode == JevMode)) JevAdvice(kind, info, view, screen.WorkingArea);
@@ -378,7 +416,8 @@ partial class Trio
                 if (ticket == jevEpoch)
                 {
                     StopJevLive();
-                    jevMessage = "Gestoppt · Aufnahme oder Jev fehlgeschlagen. Abrechnung ggf. unvollständig.";
+                    jevMessage = LiveLocal ? "Gestoppt · lokales Modell belegt oder nicht verfügbar. Kein Cloud-Wechsel." :
+                        "Gestoppt · Aufnahme oder Jev fehlgeschlagen. Abrechnung ggf. unvollständig.";
                     if (tray != null) tray.ShowBalloonTip(4000, names[id], jevMessage, F.ToolTipIcon.Warning);
                 }
             }
