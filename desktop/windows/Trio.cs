@@ -346,10 +346,11 @@ partial class Trio
                     ty = y;
                 }
             }
-            else if (jevOn && jevMove && !locked && !pinned && !DeskVisible && !win.IsMouseOver &&
+            else if (Guided && JevMode == 0 && !locked && !pinned && !DeskVisible && !win.IsMouseOver &&
                      (F.Control.ModifierKeys & F.Keys.Control) == 0)
             {
-                // Keep the destination chosen by Jev until the scene changes.
+                // Play only inside the last free area, without polling Jev for each step.
+                if (now > change) PlayInJevZone(b);
                 rule = rules.actions["explore/open"];
                 automatic = true;
             }
@@ -518,6 +519,7 @@ partial class Trio
                 timer.Tick += (o, e) =>
                 {
                     var now = DateTime.Now;
+                    foreach (var p in pets) p.PlaceMeter();
                     if (Selecting)
                     {
                         DrawSelection();

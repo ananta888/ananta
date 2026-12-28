@@ -2,6 +2,16 @@
 
 ## Jev Live für die Windows-Schlangen
 
+Mit **Jev mit Bewegungsmodus koppeln** bekommt Jev bei jeder Bildänderung den aktuellen Modus und bei Folgen, Vorhersage und Lauern die grobe Zielregion im Bild. Außerhalb des Ausschnitts wird keine Position mitgeteilt. Die lokale Bewegung läuft zwischen den Antworten weiter. Bei Moduswechsel gilt die neue Jev-Empfehlung mit dem nächsten geänderten Bild.
+
+- **Spielerisch** bewegt sich innerhalb der freien Ecke, die Jev ausgewählt hat.
+- **Maus folgen** nutzt Jevs Seitenwahl für den Abstand zum Zeiger.
+- **Vorhersage** nutzt die freie Seite am lokal prognostizierten Mauspunkt.
+- **Lauern** wartet bei einer Halteempfehlung oder nähert sich von der gewählten Seite.
+- **Still** liefert Hinweise ohne Bewegung. Explizites „Maus folgen“ aktiviert das Folgen.
+
+Die kleine Anzeige an jeder aktiven Schlange zeigt den Modus, geschätzte Live-Kosten in USD und die Eingabetokens seit dem letzten Start dieser Schlange. Sie ignoriert Klicks und ist von der Aufnahme ausgeschlossen. Manuelle Bildanfragen zählen separat und sind in dieser Schätzung nicht enthalten. Die Konfiguration zeigt den gespeicherten Gesamtstand.
+
 Unter **Konfiguration → Jev Live** je Schlange eine Umgebung von 640 × 360 bis 1600 × 1000 Pixeln oder den gesamten Monitor der Figur wählen. Jev kann zusätzlich einen freien Platz für die Figur vorschlagen. **Live starten** aktiviert nur diese Figur für die laufende Sitzung. Das Fenster schließen. Die Prüfung beginnt mit einem Bild und läuft frühestens alle 1, 2, 3, 5, 10, 15, 30 oder 60 Sekunden. Während eine Antwort aussteht, wird keine Aufnahme angestaut. **Live stoppen** beendet eine Figur, das Tray-Menü **Jev Live · alle stoppen** beendet alle. Eine bereits gestartete Anfrage kann noch Kosten verursachen.
 
 Bei jeder erkannten Änderung wird das ganze gewählte Bild bis 1280 Pixel Kantenlänge an TypeSafe übermittelt. Auch private Inhalte im Sichtfeld können enthalten sein. Die Schlangen werden aus der Aufnahme ausgeschlossen. Der Vergleich nutzt ein Raster von vier Pixeln, berücksichtigt überlappende Ausschnitte bei Bewegung und ignoriert kleine Unterschiede. Einzelne Details können dabei übersehen werden. Bei zu wenig Überlappung zählt der neue Bereich als Änderung. Animationen und Videos können jede Prüfung auslösen. Der Prozess hält das Vergleichsraster im Speicher und löscht es beim Stopp. Live-Bilder gelangen nicht ins Diagnosearchiv.

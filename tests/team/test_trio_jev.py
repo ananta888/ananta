@@ -80,3 +80,36 @@ def test_live_uses_one_asset_and_stays_put_on_uncertainty(monkeypatch):
     usage["input_tokens"] = -1
     with pytest.raises(jev.VisionRequestError):
         jev.classify(buf.getvalue(), 5000, live=True)
+
+
+@pytest.mark.parametrize("motion", [*jev.MOTION])
+def test_movement_prompt_is_scoped(monkeypatch, motion):
+    monkeypatch.setattr(jev, "read_api_key", lambda: "unit-test")
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 320)).save(buf, "PNG")
+
+    class Reply:
+        status_code = 200
+
+        def json(self):
+            return {
+                "model": "jev-1.14.0",
+                "usage": {"input_tokens": 2000, "output_tokens": 80},
+                "answers": {
+                    key: {"type": "choice", "choice": value, "confidence": 0.9}
+                    for key, value in (("space", "top_left"), ("help", "quiet"), ("surface", "other"))
+                },
+            }
+
+    def post(session, url, **kw):
+        payload = kw["json"]
+        assert jev.MOTION[motion] in payload["questions"]["space"]["instructions"]
+        assert ("bottom_right" in payload["state"]) == (motion in ("follow", "predict", "lurk"))
+        return Reply()
+
+    monkeypatch.setattr(jev.requests.Session, "post", post)
+    result = jev.classify(buf.getvalue(), 5000, live=True, motion=motion, anchor="bottom_right")
+    assert result["space"] == ("stay" if motion == "still" else "top_left")
+    assert result["input_tokens"] == 2000
+    with pytest.raises(jev.VisionRequestError):
+        jev.classify(buf.getvalue(), 5000, live=True, motion=motion, anchor="arbitrary data")

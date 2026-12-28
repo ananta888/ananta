@@ -214,7 +214,10 @@ def vision_decision():
             images = decode_data_uri_images(body["images"], max_media=config.max_media,
                                             max_image_bytes=config.max_image_bytes)
             principal = _principal()
-            result = classify(images[0], config.max_image_bytes, live=live)
+            result = classify(
+                images[0], config.max_image_bytes, live=live,
+                motion=body.get("motion", "play"), anchor=body.get("anchor", "unknown"),
+            )
         except VisionRequestError as exc:
             return _error(exc.status_code, exc.code, str(exc))
         result["audit_id"] = _audit("vision_decision", principal, DECISION_ROUTE, "decide", True,

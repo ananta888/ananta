@@ -288,14 +288,25 @@ partial class Trio
                 nextLurk = now.AddMilliseconds(rules.lurk_update_interval_ms);
             var target = rule.kind == "fast_target" ? cursor.Ahead(lead, b) : point;
             int gap = (int)((slow ? rules.linger_distance : rules.follow_distance) * 7 * scale);
-            int side = !active && id == 1 ? -1 : 1;
+            bool directed = Guided && jevView.Contains(target) && jevSpace != "stay";
+            if (Guided && JevMode == 3 && jevSpace == "stay" && b.Contains((int)x + size/2, (int)y + size/2))
+            {
+                tx = x; ty = y;
+                return;
+            }
+            int side = directed ? (jevSpace.EndsWith("left") ? -1 : 1) : (!active && id == 1 ? -1 : 1);
             if (target.X + gap + size > b.Right)
                 side = -1;
             if (target.X - gap - size < b.Left)
                 side = 1;
             double goalX = side > 0 ? target.X + gap : target.X - gap - size;
             double goalY = target.Y - size * .68 + (!active && id == 2 ? size * 1.14 : 0);
-            if (!active && id == 2 && goalY + size > b.Bottom)
+            if (directed)
+            {
+                int offset = Math.Max(6, gap / 3);
+                goalY = jevSpace.StartsWith("top") ? target.Y - size - offset : target.Y + offset;
+            }
+            else if (!active && id == 2 && goalY + size > b.Bottom)
                 goalY = target.Y - size * 1.75;
             goalX = Math.Max(b.Left, Math.Min(b.Right - size, goalX));
             goalY = Math.Max(b.Top, Math.Min(b.Bottom - size, goalY));

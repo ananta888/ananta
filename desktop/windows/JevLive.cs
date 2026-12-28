@@ -94,6 +94,79 @@ partial class Trio
         Button jevToggle;
         TextBlock jevInfo;
         string JevFile { get { return Config + ".jev-live"; } }
+        string jevSpace = "stay";
+        D.Rectangle jevView;
+        int jevAdviceMode = -1;
+        int JevMode { get { return following == this && (mode == 0 || mode == 4) ? 1 : mode; } }
+        bool Guided { get { return jevOn && jevMove && JevMode != 4 && JevMode == jevAdviceMode; } }
+        static string Quadrant(D.Rectangle view, D.Point pt)
+        {
+            if (!view.Contains(pt)) return "unknown";
+            return (pt.Y < view.Y + view.Height/2 ? "top_" : "bottom_") +
+                   (pt.X < view.X + view.Width/2 ? "left" : "right");
+        }
+        static string Price(long tokens)
+        {
+            return (tokens * usdPerMillion / 1000000m).ToString("F6");
+        }
+
+        // Separate click-through window. Never include the meter in change detection or uploads.
+        Window meter;
+        TextBlock meterTitle, meterAmount;
+        int meterMode = -1;
+        bool OpenMeter()
+        {
+            var stack = new StackPanel();
+            meterTitle = new TextBlock { Foreground = Ink(147, 238, 198), FontSize = 11, FontWeight = FontWeights.SemiBold };
+            meterAmount = new TextBlock { Foreground = System.Windows.Media.Brushes.White, FontSize = 12 };
+            stack.Children.Add(meterTitle);
+            stack.Children.Add(meterAmount);
+            meter = new Window {
+                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+                ShowActivated = false, Topmost = true, AllowsTransparency = true,
+                Background = System.Windows.Media.Brushes.Transparent, Width = 224, Height = 45,
+                Content = new Border { CornerRadius = new CornerRadius(10), Background = Ink(10,55,49),
+                    Padding = new Thickness(10,5,8,4), Child = stack, Opacity = .94 }
+            };
+            var handle = new WindowInteropHelper(meter).EnsureHandle();
+            SetWindowLong(handle, -20, GetWindowLong(handle, -20) | 0x20 | 0x8000000);
+            if (!SetWindowDisplayAffinity(handle, 0x11u))
+            {
+                CloseMeter();
+                return false;
+            }
+            meterMode = -1;
+            return true;
+        }
+        void CloseMeter()
+        {
+            if (meter != null) meter.Close();
+            meter = null;
+        }
+        void MeterText()
+        {
+            if (meter == null) return;
+            meterMode = JevMode;
+            meterTitle.Text = names[id] + " · Jev · " + (jevMove ? labels[meterMode] : "Hinweise");
+            meterAmount.Text = "≈ " + Price(jevSessionTokens) + " USD · " + jevSessionTokens.ToString("N0") + " Tok.";
+        }
+        public void PlaceMeter()
+        {
+            if (meter == null) return;
+            if (!jevOn || hidden || !win.IsVisible || reading || Selecting || closing)
+            {
+                if (meter.IsVisible) meter.Hide();
+                return;
+            }
+            if (meterMode != JevMode) MeterText();
+            var b = F.Screen.FromPoint(new D.Point((int)x+size/2,(int)y+size/2)).WorkingArea;
+            double w = meter.Width*scale, h = meter.Height*scale;
+            double u = Math.Max(b.Left, Math.Min(b.Right-w, x+(size-w)/2));
+            double v = y+size+h+3 <= b.Bottom ? y+size+3 : Math.Max(b.Top,y-h-3);
+            if (meter.Left != u/scale) meter.Left = u/scale;
+            if (meter.Top != v/scale) meter.Top = v/scale;
+            if (!meter.IsVisible) meter.Show();
+        }
         public bool JevRunning { get { return jevOn; } }
         void JevPanel(StackPanel config)
         {
@@ -105,7 +178,7 @@ partial class Trio
             jevRate = new ComboBox { Margin = new Thickness(4), ItemsSource =
                 Array.ConvertAll(intervals, n => "Änderungen prüfen · alle " + n + " s"), SelectedIndex = 3 };
             config.Children.Add(jevRate);
-            jevMotion = new CheckBox { Content = "Jev darf diese Schlange bewegen", IsChecked = true, Margin = new Thickness(5) };
+            jevMotion = new CheckBox { Content = "Jev mit Bewegungsmodus koppeln · Still bleibt am Platz", IsChecked = true, Margin = new Thickness(5) };
             config.Children.Add(jevMotion);
             try
             {
@@ -141,6 +214,7 @@ partial class Trio
         void ShowJev()
         {
             if (jevInfo == null) return;
+            MeterText();
             jevArea.IsEnabled = jevRate.IsEnabled = jevMotion.IsEnabled = !jevOn;
             jevToggle.IsEnabled = jevOn || !jevBusy;
             jevToggle.Content = jevOn ? "Live stoppen" : "Live starten";
@@ -155,11 +229,12 @@ partial class Trio
             if (jevOn) { StopJevLive(); return; }
             if (jevBusy) return;
             if (exploring) { jevMessage = "Zuerst gemeinsame Erkundung beenden"; ShowJev(); return; }
-            if (!ExcludePets(true))
+            if (!ExcludePets(true) || !OpenMeter())
             {
                 if (!pets.Exists(p => p.jevOn)) ExcludePets(false);
                 jevMessage = "Kein Start · Schlangen nicht ausblendbar"; ShowJev(); return;
             }
+            jevSpace = "stay"; jevAdviceMode = -1;
             jevEpoch++; jevOn = true; jevSkipped = 0; jevSessionTokens = 0;
             if (following != this) { tx = x; ty = y; }
             jevScope = jevArea.SelectedIndex; jevSeconds = intervals[jevRate.SelectedIndex];
@@ -172,6 +247,8 @@ partial class Trio
         public void StopJevLive()
         {
             if (!jevOn) return;
+            CloseMeter();
+            jevSpace = "stay"; jevAdviceMode = -1;
             jevEpoch++; jevOn = false; jevLast = null;
             if (jevMove && following != this) { tx = x; ty = y; }
             if (!pets.Exists(p => p.jevOn)) ExcludePets(false);
@@ -225,14 +302,27 @@ partial class Trio
                 React(hint == "error" ? "failed" : "review");
             }
             previousHint = hint;
-            string space = Convert.ToString(info["space"]);
+            jevAdviceMode = JevMode;
+            jevView = area;
+            jevSpace = Convert.ToString(info["space"]);
+            nextLurk = DateTime.MinValue;
+            if (!Guided || jevAdviceMode != 0) return;
+            PlayInJevZone(work);
+        }
+        void PlayInJevZone(D.Rectangle work)
+        {
+            change = DateTime.Now.AddSeconds(rng.Next(12, 25));
+            var area = jevView;
+            string space = jevSpace;
             if (!jevMove || space == "stay" || following != null || pinned || locked || win.IsMouseOver ||
                 (F.Control.ModifierKeys & F.Keys.Control) != 0 || !area.Contains((int)x+size/2, (int)y+size/2))
                 return;
             var bounds = D.Rectangle.Intersect(area, work);
             if (bounds.Width < size+24 || bounds.Height < size+24) return;
-            int u = space.EndsWith("left") ? bounds.Left+12 : bounds.Right-size-12;
-            int v = space.StartsWith("top") ? bounds.Top+12 : bounds.Bottom-size-12;
+            int dx = 12 + rng.Next(Math.Max(1, Math.Min(size, bounds.Width / 2 - size - 12)));
+            int dy = 12 + rng.Next(Math.Max(1, Math.Min(size, bounds.Height / 2 - size - 12)));
+            int u = space.EndsWith("left") ? bounds.Left+dx : bounds.Right-size-dx;
+            int v = space.StartsWith("top") ? bounds.Top+dy : bounds.Bottom-size-dy;
             var dest = new D.Rectangle(u, v, size, size);
             dest.Inflate(15, 15);
             if (dest.Contains(F.Cursor.Position) || pets.Exists(p => p != this &&
@@ -246,6 +336,10 @@ partial class Trio
             jevBusy = true;
             jevDue = DateTime.UtcNow.AddSeconds(jevSeconds);
             var view = JevBounds(screen.Bounds, new D.Point((int)x+size/2, (int)y+size/2), jevScope);
+            int requestedMode = jevMove ? JevMode : 4;
+            string anchor = requestedMode >= 1 && requestedMode <= 3 ?
+                Quadrant(view, requestedMode == 2 ? cursor.Ahead(lead, F.Screen.FromPoint(F.Cursor.Position).WorkingArea)
+                                                  : F.Cursor.Position) : "unknown";
             var last = jevLast;
             JevFrame frame = null;
             try
@@ -267,7 +361,7 @@ partial class Trio
                     return;
                 }
                 var info = new Dictionary<string, object>();
-                string kind = await Task.Run(() => Call("vision", id, new { image = png, live_jev = true }, null, info));
+                string kind = await Task.Run(() => Call("vision", id, new { image = png, live_jev = true, motion = modes[requestedMode], anchor = anchor }, null, info));
                 jevCalls++;
                 long tokens = Convert.ToInt64(info["input_tokens"]);
                 jevTokens += tokens;
@@ -276,7 +370,7 @@ partial class Trio
                 SaveJev();
                 if (ticket != jevEpoch) return;
                 jevLast = frame;
-                if (CanJev(ticket)) JevAdvice(kind, info, view, screen.WorkingArea);
+                if (CanJev(ticket) && (!jevMove || requestedMode == JevMode)) JevAdvice(kind, info, view, screen.WorkingArea);
                 else jevMessage = "Pausiert · " + Describe(kind);
             }
             catch
@@ -298,6 +392,10 @@ partial class Trio
         public static void CheckJevFrames()
         {
             var monitor = new D.Rectangle(-1920, 0, 1920, 1080);
+            if (Price(1000000) != 0.042m.ToString("F6") ||
+                Quadrant(monitor, new D.Point(-1900,20)) != "top_left" ||
+                Quadrant(monitor, new D.Point(-1,1030)) != "bottom_right" ||
+                Quadrant(monitor, new D.Point(2,20)) != "unknown") throw new Exception("Jev meter");
             var near = JevBounds(monitor, new D.Point(-1, 0), 3);
             if (!monitor.Contains(near) || near.Width != 1600 || JevBounds(monitor, D.Point.Empty, 4) != monitor)
                 throw new Exception("Jev bounds");

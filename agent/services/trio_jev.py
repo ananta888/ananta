@@ -35,7 +35,23 @@ LIVE = {
 }
 
 
-def classify(content, limit, *, live=False):
+MOTION = {
+    "play": "Pick a free corner to explore away from active content.",
+    "follow": "Choose the least obstructive side for a mascot following the pointer.",
+    "predict": "Choose an approach side that avoids likely next controls and text along the predicted pointer path.",
+    "lurk": "Pick a quiet nearby side to wait on. Prefer stay during focused work or when unobtrusive already.",
+    "still": "The mascot is stationary. Always choose stay and evaluate only the need for assistance.",
+}
+
+
+def classify(content, limit, *, live=False, motion="play", anchor="unknown"):
+    if live and (
+        not isinstance(motion, str)
+        or motion not in MOTION
+        or not isinstance(anchor, str)
+        or anchor not in ("unknown", "top_left", "top_right", "bottom_left", "bottom_right")
+    ):
+        raise VisionRequestError("jev.motion", "Invalid movement mode or pointer region")
     key = read_api_key()
     if not key:
         raise VisionRequestError("jev.key_missing", "Jev unavailable", 503)
@@ -69,6 +85,13 @@ def classify(content, limit, *, live=False):
     }
     if live:
         payload["questions"].update(LIVE)
+        # Request-local copies prevent concurrent snakes from sharing movement instructions.
+        instructions = MOTION[motion] + " " + LIVE["space"]["instructions"]
+        if motion == "still":
+            instructions = MOTION[motion]
+        payload["questions"]["space"] = {**LIVE["space"], "instructions": instructions}
+        if motion in ("follow", "predict", "lurk") and anchor != "unknown":
+            payload["state"] += " Pointer target quadrant inside the image: " + anchor
     try:
         with requests.Session() as session:
             session.trust_env = False
@@ -111,6 +134,8 @@ def classify(content, limit, *, live=False):
                 ):
                     raise ValueError()
                 extra[name] = item["choice"] if prob >= 0.6 else ("stay" if name == "space" else "quiet")
+            if motion == "still":
+                extra["space"] = "stay"
     except (requests.RequestException, ValueError, TypeError, KeyError, OverflowError):
         raise VisionRequestError("jev.unavailable", "Jev image decision unavailable", 502) from None
     return {

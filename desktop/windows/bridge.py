@@ -35,6 +35,8 @@ def call():
             body = {"task": "screen-region-v1", "images": [body["image"]], "local_only": not jev}
             if jev:
                 body.update(runner="jev", manual_cloud=not live, live_cloud=live)
+                if live:
+                    body.update(motion=req["body"].get("motion", "play"), anchor=req["body"].get("anchor", "unknown"))
     elif req["op"] != "chat":
         raise ValueError()
     hub = "http://127.0.0.1:5000"
