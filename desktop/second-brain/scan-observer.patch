@@ -1,0 +1,97 @@
+diff --git a/meet_bridge/bridge.py b/meet_bridge/bridge.py
+index ca7682f..a4303de 100755
+--- a/meet_bridge/bridge.py
++++ b/meet_bridge/bridge.py
+@@ -95,7 +95,12 @@ def action_call(vault,port,request):
+     return value("n8n/deadline","POST",{"id":doc,"due_date":p["due_date"],"confirmed":True})
+ def process(private,job,vault,port):
+     try:
+-        request=decrypt(private,job);body=action_call(vault,port,request)
++        request=decrypt(private,job)
++        if isinstance(request,dict) and set(request)=={"action","payload"} and request["action"]=="capture/preview":
++            from scan_observer import forward
++            body=forward(job["roomId"],request["payload"])
++        else:
++            body=action_call(vault,port,request)
+         response={"status":200,"body":body}
+     except urllib.error.HTTPError as e:
+         response={"status":e.code if e.code in (400,403,404,409,413,429) else 503,"body":{"error":"Framework-Aktion derzeit nicht möglich."}}
+diff --git a/meet_bridge/scan_observer.py b/meet_bridge/scan_observer.py
+new file mode 100644
+index 0000000..4caa410
+--- /dev/null
++++ b/meet_bridge/scan_observer.py
+@@ -0,0 +1,73 @@
++"""One private room, one temporary local reader. No document storage."""
++import base64
++import hashlib
++import io
++import os
++from pathlib import Path
++import socket
++import stat
++import struct
++import sys
++import time
++from PIL import Image
++
++
++def endpoint(room):
++    directory=Path("/run/user")/str(os.getuid())
++    st=directory.stat()
++    if st.st_uid!=os.getuid() or stat.S_IMODE(st.st_mode)!=0o700:
++        raise PermissionError("private runtime required")
++    return str(directory/("sb-live-"+hashlib.sha256(room.encode()).hexdigest()[:24]))
++
++
++def forward(room,p):
++    if set(p)!={"jpeg"} or not isinstance(p["jpeg"],str) or len(p["jpeg"])>350000:
++        raise ValueError("invalid preview")
++    raw=base64.b64decode(p["jpeg"],validate=True)
++    with Image.open(io.BytesIO(raw)) as im:
++        if im.format!="JPEG" or max(im.size)>1024:
++            raise ValueError("invalid preview")
++        im.verify()
++    try:
++        with socket.socket(socket.AF_UNIX) as s:
++            s.settimeout(1)
++            s.connect(endpoint(room))
++            if struct.unpack("3i",s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))[1]!=os.getuid():
++                raise PermissionError()
++            s.sendall(raw)
++            s.shutdown(socket.SHUT_WR)
++            return {"viewing":s.recv(1)==b"1"}
++    except OSError:
++        return {"viewing":False}
++
++
++def watch(room):
++    os.umask(0o077)
++    name=endpoint(room)
++    with socket.socket(socket.AF_UNIX) as server:
++        server.bind(name)
++        try:
++            server.listen(1)
++            print("ready",flush=True)
++            until=time.monotonic()+600
++            started=False
++            while time.monotonic()<until:
++                server.settimeout(max(.1,until-time.monotonic()))
++                try:conn,_=server.accept()
++                except TimeoutError:break
++                with conn:
++                    conn.settimeout(2)
++                    try:
++                        data=conn.makefile("rb").read(262501)
++                        if not data or len(data)>262500:continue
++                        if not started:
++                            until=time.monotonic()+300
++                            started=True
++                        conn.sendall(b"1")
++                        print(base64.b64encode(data).decode(),flush=True)
++                    except OSError:continue
++        finally:
++            Path(name).unlink(missing_ok=True)
++
++if __name__=="__main__":
++    watch(sys.argv[1])

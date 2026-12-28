@@ -1,5 +1,5 @@
 diff --git a/frontend/second-brain/app.js b/frontend/second-brain/app.js
-index bfe3a73..179c44e 100644
+index bfe3a73..4810b52 100644
 --- a/frontend/second-brain/app.js
 +++ b/frontend/second-brain/app.js
 @@ -2,6 +2,16 @@
@@ -83,7 +83,7 @@ index bfe3a73..179c44e 100644
 + }
 + await tx("readwrite",store=>{let last;for(const row of rows)last=store.add(row);return last});
 + void showQueue();void sendPending();
-+},seriesOcr);
++},seriesOcr,(payload,allowed)=>relay.call("capture/preview",payload,allowed));
 +window.addEventListener("message",e=>{
 + if(e.origin!==location.origin||e.source!==parent||!["sb-tab-scan","sb-tab-live","sb-tab-config"].includes(e.data))return;
 + const live=e.data==="sb-tab-live";
@@ -99,16 +99,16 @@ index bfe3a73..179c44e 100644
   [...document.querySelectorAll('input[type="password"]')].some(x=>x.value.length>0);}
  let swRegistration=null;
 diff --git a/frontend/second-brain/camera.js b/frontend/second-brain/camera.js
-index ec45152..7511112 100644
+index ec45152..2956321 100644
 --- a/frontend/second-brain/camera.js
 +++ b/frontend/second-brain/camera.js
-@@ -102,3 +102,599 @@ window.SB_CAMERA=(()=>{
+@@ -102,3 +102,863 @@ window.SB_CAMERA=(()=>{
   update();
   return {bind,stop,update,get active(){return !!stream}};
  })();
 +
 +// Live series. Sample locally at ~5 Hz. No recordings or network activity.
-+window.createSeriesScanner=function(submit,seriesOcr){
++window.createSeriesScanner=function(submit,seriesOcr,sendPreview){
 + const el=id=>document.getElementById("batch-"+id);
 + const video=el("video"),mode=el("mode"),hint=el("hint"),note=el("note"),progress=el("progress");
 + const detector=document.createElement("canvas"),ctx=detector.getContext("2d",{willReadFrequently:true});
@@ -163,7 +163,7 @@ index ec45152..7511112 100644
 +  for(const block of data.blocks||[])for(const para of block.paragraphs||[])for(const line of para.lines||[]){
 +   const b=line.bbox;
 +   if(!b||!Number.isFinite(line.confidence)||!line.text?.trim())continue;
-+   lines.push([b.x0/width,b.y0/height,b.x1/width,b.y1/height,Math.round(line.confidence)]);
++   lines.push([b.x0/width,b.y0/height,b.x1/width,b.y1/height,Math.round(line.confidence),line.text.trim()]);
 +  }
 +  return lines.slice(0,200);
 + }
@@ -172,14 +172,15 @@ index ec45152..7511112 100644
 +  const delta=score-Number(target.value);
 +  return delta>=0?"#08ae78":delta>=-10?"#ef9414":"#e54561";
 + }
-+ function regions(layer,source,boxes,rect,clear=false){
++ function regions(layer,source,boxes,rect,angle=0){
 +  if(!rect||!boxes?.length)return;
 +  const W=source.videoWidth||source.naturalWidth,H=source.videoHeight||source.naturalHeight;
 +  const w=source.clientWidth,h=source.clientHeight;
 +  if(!W||!H||!w||!h)return;
-+  if(clear)resetLayer(layer,source);
++
 +  const s=Math.min(w/W,h/H),vw=W*s,vh=H*s,g=layer.getContext("2d");
 +  g.setTransform(2,0,0,2,w-vw,h-vh);
++  if(angle){g.translate(vw/2,vh/2);g.rotate(-angle);g.translate(-vw/2,-vh/2)}
 +  const [x,y,a,b]=rect;
 +  const labels=[];
 +  g.font="bold 11px system-ui";g.textBaseline="middle";
@@ -203,7 +204,7 @@ index ec45152..7511112 100644
 +  }
 +  if(labels.length)layer.dataset.lines=String(labels.length);
 + }
-+ function previewRows(p,w,h,rect){
++ function previewRows(p,w,h,rect,angle=0){
 +  const bands=[];
 +  for(let y=2;y<h-2;y++){
 +   let l=w,r=0,n=0;
@@ -216,7 +217,7 @@ index ec45152..7511112 100644
 +   if(prev&&y/h-prev[3]<3/h){prev[0]=Math.min(prev[0],l/w);prev[2]=Math.max(prev[2],r/w);prev[3]=(y+1)/h}
 +   else bands.push([l/w,y/h,r/w,(y+1)/h,null]);
 +  }
-+  regions(marks,video,bands.filter(q=>(q[3]-q[1])*h>2),rect);
++  regions(marks,video,bands.filter(q=>(q[3]-q[1])*h>2),rect,angle);
 + }
 + function drawReview(){
 +  const photo=el("preview"),p=pages[selected];
@@ -225,28 +226,32 @@ index ec45152..7511112 100644
 + }
 + el("preview").addEventListener("load",drawReview);
 + new ResizeObserver(drawReview).observe(el("preview"));
-+ async function inspectFrame(group,rect,offset=0){
++ async function inspectFrame(group,rect,offset=0,angle=0){
 +  if(inspecting||group.pendingUntil>performance.now())return;
 +  inspecting=true;group.pendingUntil=performance.now()+800;
 +  const id=epoch,[x,y,w,h]=rect;
 +  try{
 +   const c=document.createElement("canvas"),ratio=Math.min(1,960/Math.max(video.videoWidth*w,video.videoHeight*h));
 +   c.width=Math.round(video.videoWidth*w*ratio);c.height=Math.round(video.videoHeight*h*ratio);
-+   c.getContext("2d").drawImage(video,x*video.videoWidth,y*video.videoHeight,w*video.videoWidth,h*video.videoHeight,0,0,c.width,c.height);
++   const g=c.getContext("2d"),W=c.width/w,H=c.height/h;
++   g.translate((.5-x)*W,(.5-y)*H);g.rotate(angle);
++   g.drawImage(video,-W/2,-H/2,W,H);g.resetTransform();
++   if(stripMode())normalizeLight(c);
 +   const api=await getWorker();
-+   if(id!==epoch||!(group===last||group===sweep))return;
++   if(id!==epoch||!(group===last||group===sweep||group===partial))return;
 +   const {data}=await api.recognize(c,{rotateAuto:false},{text:true,blocks:true});
-+   if(id!==epoch||!(group===last||group===sweep))return;
++   if(id!==epoch||!(group===last||group===sweep||group===partial))return;
 +   group.live={boxes:projected(data,c.width,c.height),offset,rect};
++   if(group===sweep)accumulate(group,group.live.boxes,offset,c.height/c.width);
 +   if(group===last)regions(marks,video,group.live.boxes,rect);
 +  }catch{}finally{if(id===epoch)inspecting=false}
 + }
-+ function stripGuide(s,f){
++ function stripGuide(s,f,offset=s.offset){
 +  const rect=[f.x,f.first/f.rows,f.width,(f.bottom-f.first)/f.rows];
-+  void inspectFrame(s,rect,s.offset+f.first);
++  void inspectFrame(s,rect,offset+f.first,f.angle);
 +  if(s.live){
 +   const [,,width,height]=s.live.rect;
-+   regions(marks,video,s.live.boxes,[f.x,(s.live.offset-s.offset)/f.rows,width,height]);
++   regions(marks,video,s.live.boxes,[f.x,(s.live.offset-offset)/f.rows,f.width,height*f.width/width],f.angle);
 +  }
 + }
 +
@@ -327,7 +332,61 @@ index ec45152..7511112 100644
 +  if(hint.textContent!==text)hint.textContent=text;
 +  hint.dataset.kind=kind;progress.value=amount;
 + };
++ // A live support session is separate from the document queue.
++ const share=el("support"),state=el("support-state");
++ let expiry=0,shareId=0,ticker,reporting=false;
++ function unshare(){
++  clearInterval(ticker);shareId++;expiry=0;
++  share.textContent="Für Codex freigeben · 5 Min.";share.removeAttribute("aria-pressed");
++  state.textContent="Nur Kamera und Markierungen · ohne Ton. Die Bilder werden in diesem Chat ausgewertet.";
++ }
++ function allowed(key){
++  return key===shareId&&stream&&visible()&&performance.now()<expiry&&Date.now()<wallExpiry;
++ }
++ let wallExpiry=0;
++ async function snapshotForSupport(key){
++  if(!allowed(key)||reporting||video.readyState<2)return;
++  reporting=true;
++  try{
++   const c=document.createElement("canvas"),g=c.getContext("2d");
++   const W=video.videoWidth,H=video.videoHeight,ratio=Math.min(1,800/Math.max(W,H));
++   const width=Math.round(W*ratio),height=Math.round(H*ratio);
++   c.width=Math.max(480,width);c.height=height+72;
++   g.fillStyle="#091724";g.fillRect(0,0,c.width,c.height);
++   const x=(c.width-width)/2;
++   g.drawImage(video,x,0,width,height);
++   const scale=Math.min(marks.width/W,marks.height/H);
++   if(scale>0)g.drawImage(marks,(marks.width-scale*W)/2,(marks.height-scale*H)/2,scale*W,scale*H,x,0,width,height);
++   g.fillStyle="#fff";g.font="bold 17px sans-serif";
++   g.fillText(hint.textContent,12,height+26,c.width-24);
++   g.fillStyle="#6ce2c6";g.font="15px sans-serif";
++   g.fillText(engine.selectedOptions[0].textContent+" · "+el("count").textContent+" · "+W+"×"+H+" · "+el("target").value+" %",12,height+52,c.width-24);
++   const jpeg=c.toDataURL("image/jpeg",.7).split(",")[1];
++   if(!allowed(key))return;
++   const reply=await sendPreview({jpeg},()=>allowed(key));
++   if(!allowed(key))return;
++   state.textContent=reply.viewing?"Bild an die lokale Codex-Diagnose übertragen.":"Kein aktiver Empfänger · warte …";
++  }catch{if(allowed(key))state.textContent="Verbindung beschäftigt · erneuter Versuch …"}
++  finally{reporting=false}
++ }
++ share.onclick=event=>{
++  if(expiry){unshare();return}
++  if(!event.isTrusted||!visible()||!stream)return;
++  const key=++shareId;expiry=performance.now()+300000;wallExpiry=Date.now()+300000;
++  share.setAttribute("aria-pressed","true");state.textContent="Sende Scannerbild …";
++  let next=0;
++  function refresh(){
++   if(!allowed(key)){unshare();return}
++   const sec=Math.ceil(Math.min(wallExpiry-Date.now(),expiry-performance.now())/1000);
++   share.textContent="Freigabe stoppen · "+Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
++   if(performance.now()>=next&&!reporting){next=performance.now()+5200;void snapshotForSupport(key)}
++  }
++  ticker=setInterval(refresh,500);refresh();
++ };
++ unshare();
++
 + function render(){
++  el("support-box").hidden=!stream||requesting;
 +  const active=!!stream||requesting,n=pages.length;
 +  el("count").textContent=n+(n===1?" Seite":" Seiten");
 +  mode.disabled=active||saving;
@@ -336,9 +395,10 @@ index ec45152..7511112 100644
 +  engine.disabled=active||saving;target.disabled=active||saving||engine.value==="fast";
 +  el("facing").hidden=active||review;el("facing").disabled=saving;
 +  el("static").hidden=stripMode();el("strip").hidden=!stripMode();
++  el("build").hidden=!active||!stripMode();
 +  const current=pages[selected];
 +  el("read").hidden=!current?.ocr;
-+  el("score").textContent=current?.ocr?"OCR "+Math.round(current.ocr.confidence)+" % · "+current.samples+(current.strip?" Streifen":" Bilder")+" · Text prüfen":"";
++  el("score").textContent=current?.ocr?(current.weak?"Prüfen · OCR ":"OCR " )+Math.round(current.ocr.confidence)+" % · "+current.samples+(current.strip?" Streifen":" Bilder")+" · Text prüfen":"";
 +  el("text").textContent=current?.ocr?.text||"";
 +  el("start").hidden=active||n>=10;
 +  el("start").disabled=saving;
@@ -365,9 +425,9 @@ index ec45152..7511112 100644
 +  el("left").disabled=saving||selected===0;el("right").disabled=saving||selected>=n-1;
 + }
 + function stop(){
-+  epoch++;clearTimeout(timer);requesting=false;
++  unshare();epoch++;clearTimeout(timer);requesting=false;
 +  if(worker){worker.then(w=>w.terminate()).catch(()=>{});worker=null}
-+  resetLayer(marks,video);inspecting=false;duplicate=null;reading=false;blocked=false;sweep=null;waitingTop=false;
++  resetLayer(marks,video);inspecting=false;partial=null;duplicate=null;reading=false;blocked=false;clearSweep();waitingTop=false;
 +  if(stream)stream.getTracks().forEach(track=>track.stop());
 +  stream=null;video.srcObject=null;replacing=-1;last=null;review=pages.length>0;
 +  render();
@@ -381,8 +441,8 @@ index ec45152..7511112 100644
 +   for(let x=3;x<w-3;x++){
 +    const i=4*(y*w+x),r=pixels[i],g=pixels[i+1],b=pixels[i+2];
 +    area++;
-+    if(g>135&&Math.max(r,g,b)-Math.min(r,g,b)<55){paper++;light=Math.max(light,g)}
-+    if(light&&g<light-42)dark++;
++    if(g>84&&r-b<49&&g-r<104&&b-g<56&&g-b<48){paper++;light=Math.max(light,g)}
++    if(light&&g<light-28)dark++;
 +    else{
 +     if(dark&&dark<w*.04&&g>light-28)runs++;
 +     dark=0;light=g;
@@ -396,59 +456,194 @@ index ec45152..7511112 100644
 + let sweep=null,waitingTop=false;
 + const band=document.createElement("canvas"),bc=band.getContext("2d",{willReadFrequently:true});
 + const median=a=>a.sort((x,y)=>x-y)[a.length>>1];
++ // Infer a common tilt from the two paper sides. Use medians so that
++ // fingers, a bright lamp touching an edge and local shadows have less weight.
++ function pageTilt(labels,tag,w,h,x,r,y,b){
++  const sides=[[],[]],span=r-x+1;
++  for(let j=y;j<=b;j+=2){
++   let l=x,k=r;
++   while(l<=r&&labels[j*w+l]!==tag)l++;
++   while(k>=x&&labels[j*w+k]!==tag)k--;
++   if(k-l<span*.76)continue;
++   if(l>2)sides[0].push([j,l]);
++   if(k<w-3)sides[1].push([j,k]);
++  }
++  const slopes=[];
++  for(const side of sides){
++   const delta=Math.floor(side.length*.48);
++   for(let i=0;delta>6&&i+delta<side.length;i++){
++    const [a,u]=side[i],[b,v]=side[i+delta];slopes.push((v-u)/(b-a));
++   }
++  }
++  if(!slopes.length)return 0;
++  const m=median(slopes);
++  return Math.abs(m)>.29||Math.abs(m)<.015?0:Math.atan(m);
++ }
++ function normalizeLight(canvas){
++  const width=canvas.width,height=canvas.height,g=canvas.getContext("2d");
++  const frame=g.getImageData(0,0,width,height),p=frame.data;
++  const tiny=document.createElement("canvas");
++  tiny.width=Math.max(2,Math.round(width/36));tiny.height=Math.max(2,Math.round(height/36));
++  const bg=tiny.getContext("2d");bg.drawImage(canvas,0,0,tiny.width,tiny.height);
++  g.drawImage(tiny,0,0,width,height);
++  const mean=g.getImageData(0,0,width,height).data;
++  for(let i=0;i<p.length;i+=4){
++   const local=(mean[i]+2*mean[i+1]+mean[i+2])/4;
++   const shade=(p[i]+2*p[i+1]+p[i+2])/4;
++   const val=242+(shade-local)*Math.min(3,350/Math.max(55,local));
++   p[i]=p[i+1]=p[i+2]=val;
++  }
++  g.putImageData(frame,0,0);
++ }
++ function straighten(g,image,w,h,angle){
++  g.save();g.fillStyle="#101820";g.fillRect(0,0,w,h);
++  g.translate(w/2,h/2);g.rotate(angle);g.drawImage(image,-w/2,-h/2,w,h);g.restore();
++ }
++
++ // Coordinates use page widths, so the same line survives changes in scale.
++ function locate(lines,row){
++  let best=null,score=0;
++  for(const old of lines){
++   const overlap=Math.min(old.r,row.r)-Math.max(old.x,row.x);
++   const ratio=overlap/Math.max(.001,old.r-old.x,row.r-row.x);
++   const dy=Math.abs(old.y-row.y);
++   if(ratio<.56||dy>Math.max(.006,Math.min(old.h,row.h)*.57))continue;
++   if(ratio-dy>score){best=old;score=ratio-dy}
++  }
++  return best;
++ }
++ function accumulate(s,boxes,offset,height){
++  for(const [x,t,r,b,score,text] of boxes){
++   if(t<.009||b>.991||text.length<2||score<1)continue;
++   const row={x,r,y:offset/256+(t+b)*height/2,h:(b-t)*height,score,text};
++   if(row.y<0||row.y>1.49||row.h>.14)continue;
++   const old=locate(s.lines,row);
++   if(!old){if(s.lines.length<240)s.lines.push(row);continue}
++   if(score>old.score&&text.length>=old.text.length*.72){
++    Object.assign(old,row);s.improved++;
++   }
++  }
++  s.lines.sort((a,b)=>a.y-b.y||a.x-b.x);
++  paintPage(s,true);
++ }
++ function paintPage(s,refresh=false){
++  const c=el("strip-progress"),g=c.getContext("2d"),w=c.width,h=c.height;
++  const extent=Math.min(h,s.height*w/s.paper.width);
++  g.fillStyle="#344954";g.fillRect(0,0,w,h);
++  g.drawImage(s.paper,0,0,s.paper.width,s.height,0,0,w,s.height*w/s.paper.width);
++  for(const row of s.lines){
++   const y=(row.y-row.h/2)*w;
++   g.fillStyle=tint(row.score)+"45";g.strokeStyle=tint(row.score);g.lineWidth=2;
++   g.fillRect(row.x*w,y,(row.r-row.x)*w,row.h*w);
++   g.strokeRect(row.x*w,y,(row.r-row.x)*w,row.h*w);
++  }
++  g.fillStyle="#42e8db";g.fillRect(0,extent-3,w,3);
++  const fraction=Math.round(100*extent/h);
++  el("stats").textContent="≈ "+fraction+" % Bildhöhe · "+s.lines.length+" Zeilen · "+s.improved+" verbessert";
++  if(!refresh)return;
++  const list=el("lines"),follow=list.scrollTop+list.clientHeight>=list.scrollHeight-20;
++  const pos=list.scrollTop;
++  list.replaceChildren();
++  for(const row of s.lines){
++   const item=document.createElement("div"),badge=document.createElement("b");
++   badge.textContent=row.score+" %";badge.style.setProperty("--ink",tint(row.score));
++   item.append(badge,document.createTextNode(row.text));list.append(item);
++  }
++  list.scrollTop=follow?list.scrollHeight:pos;
++ }
++ function motion(text,warn=false){
++  el("motion").textContent=text;el("motion").dataset.warn=String(warn);
++ }
++ // Only replace an unambiguous full-page reading with a stronger reading
++ // of the same line. Never change digits or insert unmatched fragments.
++ function reconcile(s,data,width,height){
++  const boxes=projected(data,width,height);
++  let text=String(data.text||"").trim();
++  const parts=text.split("\n");
++  for(const box of boxes){
++   const [x,t,r,b,score,line]=box;
++   const best=locate(s.lines,{x,r,y:(t+b)*height/(2*width),h:(b-t)*height/width});
++   if(!best||best.score<80||best.score<score+5||digits(line)!==digits(best.text))continue;
++   if(agreement(line,best.text)<.65||Math.abs(line.length-best.text.length)>line.length*.18)continue;
++   const i=parts.findIndex(p=>p.trim()===line);
++   if(i<0||parts.some((p,j)=>j!==i&&p.trim()===line))continue;
++   parts[i]=best.text;box[4]=best.score;box[5]=best.text;
++  }
++  return {text:parts.join("\n").slice(0,20000),boxes};
++ }
++ function drawPiece(s,f,begin,finish,seam){
++  const width=s.paper.width,height=Math.round(f.rows*s.scale);
++  const g=s.paper.getContext("2d");
++  g.save();g.beginPath();g.rect(0,begin,width,finish-begin);g.clip();
++  const scale=width/f.width;
++  g.translate((.5-f.x)*scale,begin+height*(.5-seam/f.rows));g.rotate(f.angle);g.imageSmoothingQuality="high";
++  g.drawImage(video,-scale/2,-height/2,scale,height);g.restore();
++  s.height=finish;
++  paintPage(s);
++  el("strip-reset").hidden=false;
++ }
++ function clearSweep(){
++  sweep=null;el("strip-reset").hidden=true;
++  el("strip-progress").width=420;
++  el("lines").replaceChildren();el("stats").textContent="Noch keine Zeilen";
++  motion("Oberkante zeigen");
++ }
++ el("strip-reset").onclick=()=>{clearSweep();message("Neu beginnen · Oberkante zeigen")};
++
 + function bandFrame(){
 +  const W=video.videoWidth,H=video.videoHeight;
 +  const w=384,h=Math.round(w*H/W);
 +  if(band.width!==w||band.height!==h){band.width=w;band.height=h}
 +  bc.drawImage(video,0,0,w,h);
 +  const a=bc.getImageData(0,0,w,h).data;
-+  const left=[],right=[],good=new Uint8Array(h);
-+  for(let y=0;y<h;y++){
-+   let start=-1,end=0,n=0;
-+   for(let x=0;x<w;x++){
-+    const i=4*(y*w+x),g=a[i+1];
-+    if(g>144&&Math.abs(a[i]-g)<44&&Math.abs(a[i+2]-g)<44){
-+     if(start<0)start=x;
-+     end=x;n++;
-+    }
-+   }
-+   if(n>w*.40&&end-start>w*.52&&start>2&&end<w-3&&n>(end-start)*.59){
-+    left.push(start);right.push(end);good[y]=1;
-+   }
++  let box=paperBox(a,w,h);
++  let angle=box?.angle||0;
++  if(box&&angle){
++   straighten(bc,video,w,h,angle);
++   const leveled=paperBox(bc.getImageData(0,0,w,h).data,w,h);
++   if(leveled)box=leveled;else angle=0;
 +  }
-+  if(left.length<h*.56)return null;
-+  const x=median(left),r=median(right),width=r-x+1;
-+  if(width/w*W<530||x>w*.32||r<w*.68)return null;
-+  if(left.filter(v=>Math.abs(v-x)<w*.028).length<left.length*.78||
-+     right.filter(v=>Math.abs(v-r)<w*.028).length<right.length*.78)return null;
-+  const top=good.indexOf(1),end=good.lastIndexOf(1)+1;
-+  if(end-top>left.length*1.12)return null;
++  if(!box)return null;
++  const {x,r,bw:width,y:top,b:bottomRow,corners}=box,end=bottomRow+1;
++  if(width<w*.36||end-top<h*.27)return null;
++  const mapPoint=([u,v])=>[.5+(u-.5)*Math.cos(angle)+(v-.5)*h/w*Math.sin(angle),
++                          .5+(v-.5)*Math.cos(angle)-(u-.5)*w/h*Math.sin(angle)];
++  outline(corners.map(mapPoint),top>=3,end<=h-3);
++  if(x<=2&&r>=w-3)return "Zu nah · beide Ränder ins Bild holen";
++  if(x<=2)return "Linker Rand fehlt · Blatt nach rechts →";
++  if(r>=w-3)return "Rechter Rand fehlt · Blatt nach links ←";
++  if(width/w*W<480||width<w*.36)return "Näher heran · beide Ränder im Bild lassen";
++  if(end-top<h*.30)return "Etwas weiter hoch · Oberkante sichtbar lassen";
 +  const stride=256,rows=Math.round(h*stride/width);
 +  if(detail.width!==stride||detail.height!==rows){detail.width=stride;detail.height=rows}
-+  dc.drawImage(video,x/w*W,0,width/w*W,H,0,0,stride,rows);
++  dc.save();dc.translate((w*.5-x)*stride/width,rows/2);dc.rotate(angle);
++  dc.drawImage(video,-stride*w/width/2,-rows/2,stride*w/width,rows);dc.restore();
++  // Keep the original gradients for strip matching.
 +  const pixels=dc.getImageData(0,0,stride,rows).data;
 +  const first=Math.ceil(top*rows/h),bottom=Math.floor(end*rows/h);
 +  const rect=[x/w,first/rows,width/w,(bottom-first)/rows];
-+  outline([[x/w,first/rows],[(r+1)/w,first/rows],[(r+1)/w,bottom/rows],[x/w,bottom/rows]],top>=5,end<=h-5);
-+  previewRows(pixels.subarray(first*stride*4,bottom*stride*4),stride,bottom-first,rect);
-+  if(!printed(pixels.subarray(first*stride*4,bottom*stride*4),stride,bottom-first))return null;
++
++  previewRows(pixels.subarray(first*stride*4,bottom*stride*4),stride,bottom-first,rect,angle);
++  if(!printed(pixels.subarray(first*stride*4,bottom*stride*4),stride,bottom-first))
++   return "Blatt erkannt · mehr Text zeigen und kurz ruhig halten";
 +  // Horizontal gradients isolate print from exposure changes.
 +  const ink=new Float32Array(rows*32),energy=new Float32Array(rows);
 +  let sharp=0;
 +  for(let y=first+2;y<bottom-2;y++)for(let j=8;j<stride-8;j++){
 +   const k=(y*stride+j)*4+1,d=Math.abs(pixels[k]-pixels[k-4]);
-+   if(d>45)sharp++;
-+   if(d>15)ink[y*32+(j>>3)]+=d;
++   if(d>29)sharp++;
++   if(d>10)ink[y*32+(j>>3)]+=d;
 +  }
-+  if(sharp<65)return null;
++  if(sharp<24)return "Schrift unscharf · langsamer und mehr Licht";
 +  for(let j=0;j<ink.length;j++)energy[j>>5]+=ink[j]*ink[j];
-+  return {x:x/w,width:width/w,first,bottom,rows,ink,energy,hasTop:top>=5,hasEnd:end<=h-5};
++  const margin=4+Math.abs(Math.sin(angle))*width*.42;
++  return {angle,x:x/w,width:width/w,first,bottom,rows,ink,energy,hasTop:top>=margin,hasEnd:end<=h-margin};
 + }
 + function matchBand(prev,next){
 +  // Correlate the overlap, including a small backwards range to detect reversals.
 +  let score=-1,shift=0;
 +  const max=Math.min(100,Math.floor(prev.rows*.36)),scores=[];
-+  for(let move=-18;move<=max;move++){
++  for(let move=-36;move<=max;move++){
 +   const lo=Math.max(next.first,prev.first-move)+3,hi=Math.min(next.bottom,prev.bottom-move)-3;
 +   let aa=0,bb=0,ab=0;
 +   for(let row=lo;row<hi;row++){
@@ -461,61 +656,82 @@ index ec45152..7511112 100644
 +   scores.push([move,v]);
 +   if(v>score){score=v;shift=move}
 +  }
-+  if(score<.69||scores.some(([i,s])=>Math.abs(i-shift)>4&&s>score-.028))return null;
++  if(score<.52||scores.some(([i,s])=>Math.abs(i-shift)>4&&s>score-.028))return null;
 +  return shift;
 + }
 + function stripTick(id){
 +  const f=bandFrame(),W=video.videoWidth,H=video.videoHeight;
 +  const now=performance.now();
-+  if(!f){
-+   if(sweep&&now-sweep.time>1800)sweep=null;
-+   message(sweep?"Zur letzten Textstelle zurück · gerade halten":"Warte auf Papier mit Text · beide Seitenränder zeigen",sweep?"bad":"");
++  if(!f||typeof f==="string"){
++   motion(sweep?"Pausiert · Position wiederfinden":"Oberkante zeigen",!!sweep);
++   if(sweep&&sweep.steps===0&&now-sweep.time>3000)clearSweep();
++   message(f||(sweep?"Zur letzten Textstelle zurück · gerade halten":"Bereit · Oberkante und etwas Text zeigen"),f||sweep?"bad":"");
 +   return;
 +  }
 +  if(!sweep){
 +   if(!f.hasTop){message(waitingTop?"Nächstes Blatt · Oberkante zeigen":"Zuerst die Oberkante ins Bild halten");return}
-+   waitingTop=false;
++   clearSweep();waitingTop=false;
 +   const width=Math.min(1500,Math.round(f.width*W)),paper=document.createElement("canvas");
 +   paper.width=width;paper.height=Math.min(5400,Math.round(width*3.5));
-+   sweep={paper,f,initialWidth:f.width,offset:-f.first,scale:width/256,steps:0,time:now};
++   sweep={paper,f,lines:[],improved:0,initialWidth:f.width,offset:-f.first,scale:width/256,steps:0,time:now};
 +  }
 +  const s=sweep;
-+  if(Math.abs(f.width/s.f.width-1)>.045||Math.abs(f.width/s.initialWidth-1)>.09){
-+   if(f.hasTop&&now-s.time>1400)sweep=null;
++  if(Math.abs(f.width/s.f.width-1)>.09||Math.abs(f.width/s.initialWidth-1)>.16){
++   if(!s.steps&&f.hasTop&&now-s.time>1400)clearSweep();
++   motion("Abstand verändert · pausiert",true);
 +   message("Abstand beibehalten · zur letzten Position zurück","bad");return;
 +  }
++  const angleLabel=Math.round(Math.abs(f.angle)*180/Math.PI)+"°";
 +  let dy=0;
++  if(s.f!==f&&(Math.abs(f.angle-s.f.angle)>.065||Math.abs(f.x-s.f.x)>.047)){
++   motion("Wackeln · "+angleLabel+" · kurz ruhig halten",true);
++   if(!s.shaken){s.shaken=now;return}
++   if(now-s.shaken<220)return;
++  }
++  s.shaken=0;
 +  if(s.f!==f){
 +   dy=matchBand(s.f,f);
++   if(dy!==null&&dy < -2&&s.steps&&s.offset+dy+f.first>=-2){
++    motion("Zurück · zweite Lesung");
++    stripGuide(s,f,s.offset+dy);
++    message("Bereich erneut prüfen · dann wieder hochziehen ↑","ok");
++    return;
++   }
 +   if(dy===null||dy < -2){
-+    if(f.hasTop&&now-s.time>1400)sweep=null;
++    if(!s.steps&&f.hasTop&&now-s.time>1400)clearSweep();
++    motion(dy===null?"Überlappung unsicher · pausiert":"Rückbewegung · Stand gesichert",true);
 +    message(dy===null?"Langsamer · ein Stück zurück":"Blatt nach oben bewegen ↑","bad");return;
 +   }
-+   if(dy<3){stripGuide(s,f);message(s.steps?"Weiter langsam nach oben ↑":"Text erkannt · jetzt langsam nach oben ↑","ok",Math.min(92,s.steps*6));return}
++   const delta=dy/Math.max(1,now-s.time);
++   const shaky=dy<0||delta>.52;
++   motion(angleLabel+" · "+(shaky?"Wackeln · langsamer":dy<3?"Ruhig · OCR prüft":f.angle?"Schräglage korrigiert":"Gerade · stabil"),shaky);
++   if(delta>.52){message("Zu schnell · langsamer ziehen","bad");return}
++   if(dy<3&&!(f.hasEnd&&s.steps>=2)){stripGuide(s,f,s.offset+dy);message(s.steps?"Weiter langsam nach oben ↑":"Text erkannt · jetzt langsam nach oben ↑","ok",Math.min(92,s.steps*6));return}
 +   s.offset+=dy;s.steps++;
 +  }
 +  const base=s.offset,scale=s.scale;
-+  if((base+f.bottom)*scale>s.paper.height){sweep=null;message("Seite zu lang · in Abschnitten neu starten","bad");return}
++  if((base+f.bottom)*scale>s.paper.height){clearSweep();message("Seite zu lang · in Abschnitten neu starten","bad");return}
 +  // Prefer a gap between text lines near the centre of the overlap.
 +  let seam=f.first;
 +  if(s.steps){
 +   const middle=Math.floor((f.first+Math.min(s.f.bottom-dy,f.bottom))/2);
 +   let best=Infinity;
-+   for(let y=Math.max(f.first+3,middle-22);y<Math.min(s.f.bottom-dy-3,f.bottom-3,middle+23);y++){
-+    const cost=f.energy[y-1]+f.energy[y]+f.energy[y+1]+Math.abs(middle-y);
++   for(let y=Math.max(f.first+3,middle-34);y<Math.min(s.f.bottom-dy-3,f.bottom-3,middle+35);y++){
++    let cost=Math.abs(middle-y);for(let z=-3;z<=3;z++)cost+=(f.energy[y+z]||0)+(s.f.energy[y+dy+z]||0);
 +    if(cost<best){best=cost;seam=y}
 +   }
 +  }
 +  const begin=Math.round((base+seam)*scale),finish=Math.round((base+f.bottom)*scale);
-+  s.paper.getContext("2d").drawImage(video,f.x*W,H*seam/f.rows,f.width*W,H*(f.bottom-seam)/f.rows,0,begin,s.paper.width,finish-begin);
++  drawPiece(s,f,begin,finish,seam);
 +  s.f=f;s.time=now;stripGuide(s,f);
 +  message("↑ Langsam hochziehen · "+(s.steps+1)+" Bildstreifen","ok",Math.min(94,finish/s.paper.width*58));
 +  if(f.hasEnd&&s.steps>=2&&finish>s.paper.width*.8){
-+   sweep=null;waitingTop=true;
++   sweep=null;el("strip-reset").hidden=true;waitingTop=true;
 +   return finishStrip(id,s,finish);
 +  }
 + }
 + async function finishStrip(id,s,height){
++  motion("Unterkante erreicht · Gesamtprüfung");
 +  message("Unterkante erkannt · Text wird geprüft …","ok",96);
 +  const out=document.createElement("canvas");out.width=s.paper.width;out.height=height;
 +  out.getContext("2d").drawImage(s.paper,0,0);
@@ -526,13 +742,16 @@ index ec45152..7511112 100644
 +  const small=document.createElement("canvas"),ratio=Math.min(1,2700/height);
 +  small.width=Math.round(out.width*ratio);small.height=Math.round(height*ratio);
 +  small.getContext("2d").drawImage(out,0,0,small.width,small.height);
++  normalizeLight(small);
++  const border=small.getContext("2d");border.fillStyle="white";border.fillRect(0,0,small.width,4);border.fillRect(0,small.height-6,small.width,6);
 +  const w=await getWorker();
 +  if(id!==epoch||!visible())return;
 +  const {data}=await w.recognize(small,{rotateAuto:false},{text:true,blocks:true});
 +  if(id!==epoch||!visible())return;
-+  const text=String(data.text||"").trim().slice(0,20000),confidence=Math.min(100,Number(data.confidence)||0);
++  const {text,boxes}=reconcile(s,data,small.width,small.height),confidence=Math.min(100,Number(data.confidence)||0);
 +  holdUntil=performance.now()+2400;
-+  if(confidence<Number(target.value)||text.split(/\s+/).length<3){
++  const weak=confidence<Number(target.value);
++  if(text.split(/\s+/).length<3){
 +   message("OCR "+Math.round(confidence)+" % · langsamer neu scannen","bad");
 +   note.textContent="Nicht übernommen. Bitte wieder mit der Oberkante beginnen.";return;
 +  }
@@ -545,7 +764,78 @@ index ec45152..7511112 100644
 +  seriesOcr.set(file,{...ocr,kind:"preliminary",engine:"tesseract.js",version:"6.0.1/core-6.0.0",
 +   languages:["deu","eng"],language_data:"Debian 1:4.1.0-2",
 +   original_sha256:[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("")});
-+  commit({file,ocr,boxes:projected(data,small.width,small.height),signature:new Float32Array(1280),samples:s.steps+1,strip:true});
++  commit({file,ocr,boxes,signature:new Float32Array(1280),samples:s.steps+1,strip:true,weak});
++  if(weak){
++   stop();
++   note.textContent="Unter dem OCR-Ziel · bitte prüfen oder neu scannen. Noch nicht gesendet.";
++  }
++ }
++
++ // Work from coherent paper runs, not a histogram of the whole room.
++ // A warm wall and a lamp touching one edge must not enlarge the page.
++ function paperBox(p,w,h){
++  const n=w*h,mask=new Uint8Array(n),labels=new Int32Array(n),q=new Int32Array(n);
++  const floor=stripMode()?55:78;
++  for(let i=0;i<n;i++){
++   const k=i*4,r=p[k],g=p[k+1],b=p[k+2];
++   mask[i]=g>=floor&&r-g<42&&r-b<49&&b-g<52&&g-b<46&&g-r<101?1:0;
++  }
++  let best=0,tag=0,id=0;
++  for(let i=0;i<n;i++){
++   if(!mask[i]||labels[i])continue;
++   id++;labels[i]=id;q[0]=i;
++   let end=1;
++   for(let z=0;z<end;z++){
++    const v=q[z];
++    for(const a of [v-1,v+1,v-w,v+w]){
++     if(!mask[a]||labels[a]||Math.abs(a-v)===1&&Math.floor(a/w)!==Math.floor(v/w))continue;
++     labels[a]=id;q[end++]=a;
++    }
++   }
++   if(end>best){best=end;tag=id}
++  }
++  if(best<n*.088)return null;
++  const rows=new Uint16Array(h),cols=new Uint16Array(w);
++  for(let i=0;i<n;i++)if(labels[i]===tag){rows[Math.floor(i/w)]++;cols[i%w]++}
++  const trim=(values,limit)=>{
++   let lo=0,hi=values.length-1;
++   while(lo<hi&&values[lo]<limit)lo++;
++   while(hi>lo&&values[hi]<limit)hi--;
++   return [lo,hi];
++  };
++  const [x,r]=trim(cols,Math.max(...cols)*.32);
++  // A shirt or lamp touching the page must not extend its leading/trailing edge.
++  const extent=new Uint16Array(h);
++  for(let j=0;j<h;j++){
++   let l=x,k=r;
++   while(l<=r&&labels[j*w+l]!==tag)l++;
++   while(k>=x&&labels[j*w+k]!==tag)k--;
++   if(rows[j]>(r-x)*.35&&k-l>=(r-x)*.78)extent[j]=1;
++  }
++  const [y,b]=trim(extent,1);
++  const bw=r+1-x,bh=b+1-y;
++  if(bw<w*.18||bh<h*.23||best<bw*bh*.46)return null;
++  const corners=[[0,0],[1,0],[1,1],[0,1]].map(([right,lower])=>{
++   const xs=[],ys=[];
++   for(let j=0;j<14;j++){
++    const t=.07+j*.009,row=Math.round(lower?b-bh*t:y+bh*t),col=Math.round(right?r-bw*t:x+bw*t);
++    let i=right?r:x,k=lower?b:y;
++    while(i>=x&&i<=r&&labels[row*w+i]!==tag)i+=right?-1:1;
++    while(k>=y&&k<=b&&labels[k*w+col]!==tag)k+=lower?-1:1;
++    xs.push(i);ys.push(k);
++   }
++   return [median(xs)/w,median(ys)/h];
++  });
++  return {x,y,b,r,bw,bh,corners,angle:pageTilt(labels,tag,w,h,x,r,y,b)};
++ }
++ let partial=null;
++ function partialGuide(rect,signature,reason){
++  if(!partial||similarity(partial.signature,signature)<.72){
++   partial={signature,rect};
++  }
++  void inspectFrame(partial,rect);
++  if(partial.live)regions(marks,video,partial.live.boxes,rect);
++  return reason;
 + }
 +
 + function check(){
@@ -554,44 +844,12 @@ index ec45152..7511112 100644
 +  const scale=320/Math.max(W,H),w=Math.round(W*scale),h=Math.round(H*scale);
 +  if(detector.width!==w||detector.height!==h){detector.width=w;detector.height=h}
 +  ctx.drawImage(video,0,0,w,h);
-+  const a=ctx.getImageData(0,0,w,h).data,gray=new Uint8Array(w*h),hist=new Uint32Array(256);
-+  for(let i=0;i<gray.length;i++){const j=4*i;gray[i]=(a[j]+2*a[j+1]+a[j+2])>>2;hist[gray[i]]++}
-+  let light=255,total=0;
-+  while(light>0&&(total+=hist[light])<gray.length*.12)light--;
-+  if(light<120)return "Zu dunkel · mehr Licht auf das Blatt";
-+  const cut=Math.max(88,light*.68),rows=new Uint16Array(h),cols=new Uint16Array(w);
-+  let count=0;
-+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(gray[y*w+x]>=cut){rows[y]++;cols[x]++;count++}
-+  const x=cols.findIndex(n=>n>h*.17),y=rows.findIndex(n=>n>w*.17);
-+  let r=w-1,b=h-1;
-+  while(r>0&&cols[r]<=h*.17)r--;
-+  while(b>0&&rows[b]<=w*.17)b--;
-+  const bw=r+1-x,bh=b+1-y;
-+  if(count<w*h*.19||bw<w*.33||bh<h*.33)return "Näher heran · Blatt mittig ausrichten";
-+  if(x<3||y<3||r>w-4||b>h-4)return "Alle vier Ecken zeigen · dunkle Unterlage nutzen";
-+  if(count<bw*bh*.72)return "Blatt gerade ausrichten und vollständig zeigen";
-+  for(const cy of [y+Math.floor(bh*.09),b-Math.floor(bh*.09)])
-+   for(const cx of [x+Math.floor(bw*.09),r-Math.floor(bw*.09)]){
-+    let bright=0;
-+    for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++)if(gray[(cy+i)*w+cx+j]>=cut)bright++;
-+    if(bright<22)return "Hand wegnehmen · Blatt flach und gerade halten";
-+   }
++  const box=paperBox(ctx.getImageData(0,0,w,h).data,w,h);
++  if(!box){partial=null;return "Bereit · Blatt vor die Kamera halten"}
++  const {x,y,b,r,bw,bh,corners}=box;
 +  const rect=[x/w,y/h,bw/w,bh/h];
-+  // Estimate four corners separately from the visible paper boundary.
-+  const corners=[[0,0],[1,0],[1,1],[0,1]].map(([right,lower])=>{
-+   const xs=[],ys=[];
-+   for(let j=0;j<12;j++){
-+    const row=Math.round(lower?b-bh*(.04+j*.005):y+bh*(.04+j*.005));
-+    const col=Math.round(right?r-bw*(.04+j*.005):x+bw*(.04+j*.005));
-+    let i=right?r:x,k=lower?b:y;
-+    while(i>=x&&i<=r&&gray[row*w+i]<cut)i+=right?-1:1;
-+    while(k>=y&&k<=b&&gray[k*w+col]<cut)k+=lower?-1:1;
-+    xs.push(i);ys.push(k);
-+   }
-+   return [median(xs)/w,median(ys)/h];
-+  });
-+  outline(corners);
-+  if(Math.min(W*bw/w,H*bh/h)<550)return "Näher heran · Schrift ist noch zu klein";
++  const clipped=x<2||y<2||r>=w-2||b>=h-2;
++  outline(corners,y>=2,b<h-2);
 +  const dw=512,dh=Math.min(900,Math.round(dw*(bh/h*H)/(bw/w*W)));
 +  if(detail.width!==dw||detail.height!==dh){detail.width=dw;detail.height=dh}
 +  dc.drawImage(video,x/w*W,y/h*H,bw/w*W,bh/h*H,0,0,dw,dh);
@@ -604,11 +862,16 @@ index ec45152..7511112 100644
 +   if(d>15){edges++;if(d>52)strong++}
 +   if(d>10)signature[Math.floor(j*40/dh)*32+(i>>4)]+=Math.min(100,d);
 +  }
-+  if(edges<dw*dh*.002||strong<90||strong<edges*.10)return "Bitte schärfer · ruhig halten und fokussieren";
-+  if(!printed(pixels,dw,dh))return "Warte auf helles Papier mit Textzeilen";
++
 +  for(const n of signature)energy+=n*n;
 +  const norm=Math.sqrt(energy)||1;
 +  for(let i=0;i<signature.length;i++)signature[i]/=norm;
++  if(edges<dw*dh*.001||energy<1)return "Bitte schärfer · ruhig halten und fokussieren";
++  if(clipped)return partialGuide(rect,signature,"Ausschnitt · weiter zurück oder Durchziehen ↑ wählen");
++  if(Math.min(W*bw/w,H*bh/h)<430)return partialGuide(rect,signature,"Blatt erkannt · näher heran");
++  if(strong<55||strong<edges*.045)return partialGuide(rect,signature,"Bitte schärfer · ruhig halten und fokussieren");
++  if(!printed(pixels,dw,dh))return partialGuide(rect,signature,"Papier erkannt · mehr Licht auf den Text");
++  partial=null;
 +  return {rect,signature};
 + }
 + function similarity(a,b){
@@ -632,7 +895,7 @@ index ec45152..7511112 100644
 +   if((duplicate&&similarity(duplicate,signature)>.97)||pages.some((p,i)=>i!==replacing&&(!multi()||!p.ocr)&&similarity(p.signature,signature)>.89)){
 +    last=null;message("Schon erfasst · nächstes Blatt einlegen","ok");return;
 +   }
-+   if(!last||similarity(last.signature,signature)<.91||rect.some((n,i)=>Math.abs(n-last.rect[i])>.014)){
++   if(!last||similarity(last.signature,signature)<.76||rect.some((n,i)=>Math.abs(n-last.rect[i])>.029)){
 +    blocked=false;last={...sample,candidates:[],round:0};since=now;frames=1;message("Kurz ruhig halten");return;
 +   }
 +   frames++;
@@ -666,6 +929,7 @@ index ec45152..7511112 100644
 + }
 + async function start(index=-1){
 +  if(!visible()||stream||saving||requesting)return;
++  clearSweep();
 +  const id=++epoch;requesting=true;replacing=index;review=false;holdUntil=0;previousTime=-1;render();
 +  message("Kamera wird geöffnet …");note.textContent=index>=0?"Seite "+(index+1)+" neu aufnehmen.":"Das Bild bleibt bis zur Bestätigung auf diesem Gerät.";
 +  try{
@@ -703,10 +967,10 @@ index ec45152..7511112 100644
 + return {stop,get drafts(){return !!(pages.length||stream||requesting||saving)}};
 +};
 diff --git a/frontend/second-brain/index.html b/frontend/second-brain/index.html
-index 8dd7755..e8c73b1 100644
+index 8dd7755..fe51996 100644
 --- a/frontend/second-brain/index.html
 +++ b/frontend/second-brain/index.html
-@@ -1,5 +1,28 @@
+@@ -1,5 +1,30 @@
  <!DOCTYPE html>
 -<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><main hidden><section id="scanner-panel"><div id="docBar"><button class="main" id="open">Eigene Datei öffnen</button><input accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" hidden="" id="capture" multiple="" type="file"/><span id="docHint">Privat · Original unverändert</span><span id="currentDoc">Noch kein Dokument</span><button id="storage-shortcut">Ans Second Brain</button><button class="" id="camera-start">Kamera starten</button><button class="" disabled="" id="camera-stop">Kamera stoppen</button><button class="" disabled="" id="camera-switch">Front / Rückseite</button><button class="main" disabled="" id="camera-snapshot">● Foto aufnehmen</button><button class="" disabled="" id="camera-retake">Letztes Foto neu aufnehmen</button><button hidden="" id="add-page">Ausgewählte Seite(n) hinzufügen</button><small id="camera-resolution">Originalauflösung nach Kamerastart sichtbar</small></div><div id="camera-status" role="status">Bereit. Die Kamera bleibt aus, bis du sie startest.</div><div id="work">
 +<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><section id="series" hidden aria-label="Live-Scan">
@@ -721,8 +985,10 @@ index 8dd7755..e8c73b1 100644
 +  <div id="batch-hint" hidden role="status"></div>
 +  <progress id="batch-progress" max="100" value="0" hidden></progress>
 + </div>
-+ <div class="batch-actions"><button class="main" id="batch-start">Live-Scan starten</button><button id="batch-stop" hidden>Serie beenden &amp; prüfen</button><button id="batch-review" hidden>Prüfen</button></div>
++ <div class="batch-actions"><button class="main" id="batch-start">Live-Scan starten</button><button id="batch-stop" hidden>Serie beenden &amp; prüfen</button><button id="batch-strip-reset" hidden>Blatt neu beginnen</button><button id="batch-review" hidden>Prüfen</button></div>
++ <section hidden id="batch-build" aria-label="A4 Live-Aufbau"><div><strong>A4 · Hochformat</strong><canvas id="batch-strip-progress" width="420" height="594" aria-label="Bisheriger Scan mit erkannten Zeilen"></canvas></div><div><strong id="batch-motion">Oberkante zeigen</strong><div id="batch-stats"></div><div id="batch-lines" aria-label="Bisher erkannter Text"></div></div></section>
 + <div id="batch-legend" hidden><span>Kontur</span><span>OCR im Ziel</span><span>Knapp</span><span>Prüfen</span></div>
++ <div id="batch-support-box" hidden><button type="button" id="batch-support"></button><small id="batch-support-state" role="status"></small></div>
 + <p id="batch-note" role="status">Die Kamera bleibt auf diesem Gerät. Nur bestätigte Seiten werden übertragen.</p>
 + <div id="batch-pages" aria-label="Seiten in Aufnahmereihenfolge"></div>
 + <div id="batch-edit" hidden>
@@ -736,19 +1002,40 @@ index 8dd7755..e8c73b1 100644
  <article id="adjustments">
  <div class="blockTitle"><b><i>1</i> Bild anpassen</b><button id="clean" title="Alle Bildregler zurücksetzen">Reset</button></div>
  <label>Winkel <output id="deg"></output><input id="tilt" max="15" min="-15" step=".1" type="range" value="0"/></label>
+diff --git a/frontend/second-brain/relay-client.js b/frontend/second-brain/relay-client.js
+index f76af6c..5712ed0 100644
+--- a/frontend/second-brain/relay-client.js
++++ b/frontend/second-brain/relay-client.js
+@@ -40,7 +40,7 @@ window.createSecondBrainRelay=async function(){
+     return crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:new Uint8Array(32),info:context(id,direction)},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+   }
+   let busy=false;
+-  async function call(action,payload){
++  async function call(action,payload,allowed=()=>true){
+     if(busy)throw new Error("Eine private Aktion läuft bereits.");
+     busy=true;
+     try{
+@@ -56,6 +56,7 @@ window.createSecondBrainRelay=async function(){
+       if(plain.length>46*1024*1024)throw new Error("Paket zu groß. Bitte weniger Seiten pro Scan verwenden.");
+       const sealed=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:context(id,"request")},key,plain);
+       const requestToken=sessionStorage.getItem("webrtc.oidc.access-token");
++      if(!allowed())throw Error("Freigabe beendet.");
+       pending={id,token:requestToken};
+       const accepted=await api("requests",{id,senderKey:{kty:sender.kty,crv:sender.crv,x:sender.x,y:sender.y,ext:true},iv:b64(iv),ciphertext:b64(new Uint8Array(sealed))});
+       for(let attempts=0;attempts<480&&Date.now()<accepted.expiresAt;attempts++){
 diff --git a/frontend/second-brain/release.json b/frontend/second-brain/release.json
-index 7e60a8d..19e122e 100644
+index 7e60a8d..70aef47 100644
 --- a/frontend/second-brain/release.json
 +++ b/frontend/second-brain/release.json
 @@ -1 +1 @@
 -{"version": 12, "label": "Meet-Beleglabor"}
 \ No newline at end of file
-+{"version":16,"label":"Live-Markierungen"}
++{"version":20,"label":"A4 · Live-Aufbau"}
 diff --git a/frontend/second-brain/style.css b/frontend/second-brain/style.css
-index 8964cd7..3854e21 100644
+index 8964cd7..ccbd0ea 100644
 --- a/frontend/second-brain/style.css
 +++ b/frontend/second-brain/style.css
-@@ -191,3 +191,53 @@ html{color-scheme:dark}body{font:16px/1.45 system-ui,sans-serif}main{max-width:1
+@@ -191,3 +191,68 @@ html{color-scheme:dark}body{font:16px/1.45 system-ui,sans-serif}main{max-width:1
  #readout .overlay-region-button.confidence-high{border-color:#00865f}#readout .overlay-region-button.confidence-medium{border-color:#b77700}#readout .overlay-region-button.confidence-low{border-color:#c73327}#readout .overlay-region-button.confidence-high strong{color:#75edcd}#readout .overlay-region-button.confidence-medium strong{color:#ffce85}#readout .overlay-region-button.confidence-low strong{color:#ff8b87}#readout .overlay-region-button.confidence-none{border-color:#8296a8}#geometry-legend small{display:block;color:var(--muted);font-size:.76rem}#camera-resolution,#camera-status{font-size:.75rem;color:var(--muted);margin:0}#page-remove{font-size:12px}#page .overlay-surface{max-width:none}#page .overlay-original.scan-preview{max-height:none;object-fit:initial}
 
  .private-preview img{max-width:100%;height:auto;display:block;margin:.5rem auto}#private-detail{margin-top:1rem}#document-filter{flex:1;min-width:9rem}#documents-panel .quote{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -802,14 +1089,29 @@ index 8964cd7..3854e21 100644
 +#batch-hint{position:relative;grid-row:1;top:0;left:0;width:100%;border-radius:0;font-size:.85rem;padding:.38rem}
 +#batch-video{grid-row:2;height:clamp(160px,48dvh,610px)}
 +#batch-marks{grid-row:2;grid-column:1}
++
++#batch-support-box{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin-top:.4rem}
++#batch-support-box small{font-size:.77rem;flex:1 1 11rem}
++#batch-support-box button{min-width:12rem}
++#batch-support[aria-pressed=true]{background:#962c46;border-color:#ffc6d1;color:white}
++
++#batch-build{display:grid;grid-template-columns:clamp(90px,25%,180px) minmax(0,1fr);gap:.8rem;background:#0d2430;color:#ebfaf8;padding:.7rem;border-radius:14px;margin:.45rem 0;font-size:.81rem}
++#batch-strip-progress{display:block;width:100%;height:auto;margin-top:.4rem;border-radius:3px;background:#344954}
++#batch-motion{color:#8ee9dc}
++#batch-motion[data-warn=true]{color:#ffbf7d}
++#batch-stats{color:#bed1dc;margin:.3rem 0;font-size:.77rem}
++#batch-lines{max-height:clamp(100px,24dvh,214px);overflow:auto;overscroll-behavior:contain}
++#batch-lines div{display:flex;align-items:baseline;gap:.45rem;border-bottom:1px solid #ffffff20;padding:.28rem 0;overflow-wrap:anywhere;line-height:1.35}
++#batch-lines b{background:#071720;border-left:4px solid var(--ink);padding:.12rem .25rem;flex:none;font-size:.75rem}
++#series:has(#batch-build:not([hidden])) #batch-video{height:clamp(165px,36dvh,490px)}
 diff --git a/frontend/second-brain/sw.js b/frontend/second-brain/sw.js
-index d4a66d5..e5d3e9a 100644
+index d4a66d5..6f07e25 100644
 --- a/frontend/second-brain/sw.js
 +++ b/frontend/second-brain/sw.js
 @@ -1 +1 @@
 -const C="sb-meet-static-v12";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 \ No newline at end of file
-+const C="sb-meet-static-v16";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
++const C="sb-meet-static-v20";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 \ No newline at end of file
 diff --git a/frontend/src/app/features/machine/machine-avatar-artwork.ts b/frontend/src/app/features/machine/machine-avatar-artwork.ts
 index 907709e..33567ea 100644
@@ -1443,7 +1745,7 @@ index f8520f8..779569b 100644
        try { configure(sender); }
        catch (error) { this.release(pc, sender); throw error; }
 diff --git a/test/second-brain-meet-scanner.browser.test.js b/test/second-brain-meet-scanner.browser.test.js
-index 5b15147..51071f1 100644
+index 5b15147..3e64875 100644
 --- a/test/second-brain-meet-scanner.browser.test.js
 +++ b/test/second-brain-meet-scanner.browser.test.js
 @@ -13,7 +13,7 @@ import {createAppServer} from "../src/server.js";
@@ -1451,11 +1753,11 @@ index 5b15147..51071f1 100644
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
  async function freePort(){const server=net.createServer();await new Promise(r=>server.listen(0,"127.0.0.1",r));const p=server.address().port;await new Promise(r=>server.close(r));return p}
 -test("Meet scanner without Tailnet: owner pairing, offline queue, genuine browser OCR and encrypted Python bridge import", {timeout:180000},async t=>{
-+for (const liveMode of [false,true,"strip"]) test("Meet scanner without Tailnet: pairing, offline queue, encrypted import · "+(liveMode==="strip"?"strip scanner":liveMode?"live series":"browser OCR"), {timeout:180000},async t=>{
++for (const liveMode of [false,true,"strip","webcam","tilted"]) test("Meet scanner without Tailnet: pairing, offline queue, encrypted import · "+(liveMode==="tilted"?"strip scanner tilted":liveMode==="webcam"?"strip scanner webcam":liveMode==="strip"?"strip scanner":liveMode?"live series":"browser OCR"), {timeout:180000},async t=>{
    const temp=await fs.mkdtemp(path.join(os.tmpdir(),"meet-sb-live-test-")),vault=path.join(temp,"vault"),port=await freePort();
    const env={...process.env,SB_VAULT:vault,SB_CLOUD:path.join(temp,"cloud"),SB_PORT:String(port)};
    const child=spawn("python3",[path.join(letters,"app.py")],{env,stdio:["ignore","ignore","ignore"]});
-@@ -46,15 +46,117 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
+@@ -46,15 +46,141 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
    p.on("pageerror",e=>errors.push(String(e)));
    p.on("request",r=>{if(!r.url().startsWith(origin)&&!r.url().startsWith("blob:"))external.push(new URL(r.url()).origin);if(r.url().includes("/api/second-brain/")&&r.postData()?.includes("Musterverein"))leaks.push("plaintext")});
    await p.goto(origin+"/?section=second-brain");await p.getByRole("heading",{name:"Privates Second Brain",exact:true}).waitFor();await p.evaluate(token=>sessionStorage.setItem("webrtc.oidc.access-token",token),a);await p.reload();
@@ -1465,13 +1767,14 @@ index 5b15147..51071f1 100644
 +  const openButton=p.getByRole("button",{name:"Dokumentenerkennung",exact:true});await openButton.waitFor();await p.locator("#sb-agent").waitFor();await p.locator(".check input").uncheck();await p.locator(".check input").check();
    await openButton.click();const frame=p.frameLocator('iframe[title="Meet Second-Brain-Beleglabor"]');
    await frame.locator("#secure").waitFor();await frame.locator("#camera-start").click();await frame.locator("#camera-snapshot").click();await frame.locator("#camera-retake").waitFor();await frame.locator("#camera-retake").click();await frame.locator("#camera-stop").click();
-+  if(liveMode==="strip"){
++  if(["strip","webcam","tilted"].includes(liveMode)){
 +    await p.getByRole("button",{name:"Live-Scan",exact:true}).click();
 +    const live=frame.locator("#series");
 +    await live.waitFor();
 +    await frame.locator("#batch-engine").selectOption("strip");
 +    await frame.locator("#batch-facing").selectOption("user");
-+    await live.evaluate(()=>{
++    await live.evaluate((_,mode)=>{
++      const webcam=mode!=="strip";
 +      const c=document.createElement("canvas");c.width=1280;c.height=720;
 +      const g=c.getContext("2d");window.pos=null;
 +      function paint(){
@@ -1479,12 +1782,19 @@ index 5b15147..51071f1 100644
 +        g.fillStyle="#cb9e71";g.beginPath();g.ellipse(640,265,154,187,0,0,7);g.fill();
 +        g.fillStyle="#f1f1f1";g.fillRect(310,470,660,250);
 +        if(window.pos===null)return;
-+        g.fillStyle="white";g.fillRect(118,window.pos,1044,1520);
++        if(webcam){
++          g.fillStyle="#ce934b";g.fillRect(1130,0,150,720);
++          g.fillStyle="#fff";g.fillRect(750,100,255,124);
++        }
++        g.save();
++        if(mode==="tilted"||window.wobble){g.translate(640,360);g.rotate(-0.09);g.translate(-640,-360)}
++        g.fillStyle=webcam?"#a6e2fc":"white";g.fillRect(118,window.pos,1044,1520);
 +        const lines=["Absender: Musterverein","Datum: 12.12.2026","Betreff: Rechnung Testprojekt","Bitte kontrollieren Sie die Angaben.",
 +         "Heute erhalten Sie die Rechnung.","Unsere Leistungen im November","Material und Montage vor Ort","Danke fuer Ihren Auftrag.",
 +         "Fortsetzung vom Januar","Betrag: 42,00 Euro","Zahlung bis 31.01.2027","Ende des Testbriefs"];
-+        g.font="40px sans-serif";g.fillStyle="#111";
++        g.font="40px sans-serif";g.fillStyle=webcam?"#385070":"#111";
 +        lines.forEach((s,i)=>g.fillText(s,181,window.pos+100+118*i));
++        g.restore();
 +      }
 +      window.timer=setInterval(paint,50);
 +      navigator.mediaDevices.getUserMedia=async opts=>{
@@ -1493,17 +1803,32 @@ index 5b15147..51071f1 100644
 +      };
 +      window.feedback=[];
 +      new MutationObserver(()=>window.feedback.push(document.querySelector("#batch-hint").textContent)).observe(document.querySelector("#batch-hint"),{childList:true});
-+    });
++    },liveMode);
 +    await frame.locator("#batch-start").click();
 +    await wait(1400);
 +    assert.equal(await frame.locator("#batch-count").textContent(),"0 Seiten");
-+    await live.evaluate(()=>window.pos=58);await wait(800);
++    await live.evaluate((_,y)=>window.pos=y,liveMode==="webcam"?364:58);await wait(800);
++    await frame.locator("#batch-build").waitFor();
++    await frame.locator("#batch-lines b").first().waitFor({timeout:12000});
++    assert.match(await frame.locator("#batch-stats").textContent(),/Bildhöhe/);
++    if(liveMode==="strip"){
++      await live.evaluate(()=>window.wobble=true);
++      await frame.locator("#batch-motion").filter({hasText:/Wackeln/}).waitFor({timeout:3500});
++      await live.evaluate(()=>window.wobble=false);
++      await wait(400);
++      await live.evaluate(()=>window.pos=16);
++      await frame.locator("#batch-hint").filter({hasText:/Weiter langsam/}).waitFor({timeout:3500});
++      await live.evaluate(()=>window.pos=58);
++      await frame.locator("#batch-motion").filter({hasText:/zweite Lesung/}).waitFor({timeout:3500});
++      await live.evaluate(()=>window.pos=16);
++    }
 +    await live.evaluate(()=>{window.slide=setInterval(()=>{window.pos-=21;if(window.pos<=-874)clearInterval(window.slide)},130)});
 +    await frame.locator("#batch-count").filter({hasText:"1 Seite"}).waitFor({timeout:18000}).catch(async e=>{
 +      console.log(await live.evaluate(()=>window.feedback.slice(-14)),errors);throw e;
 +    });
 +    assert.ok(Number(await frame.locator("#batch-marks").getAttribute("data-lines"))>0);
 +    await frame.locator("#batch-stop").click();
++    assert.equal(await frame.locator("#batch-lines b").count(),0);
 +    await live.evaluate(()=>clearInterval(window.timer));
 +    const text=await frame.locator("#batch-text").textContent();
 +    console.log("strip",await frame.locator("#batch-score").textContent(),text);
@@ -1527,6 +1852,7 @@ index 5b15147..51071f1 100644
 +      g.filter=window.sheet===0?"blur(9px)":"none";
 +      const lines=window.sheet===2?["Fortsetzung vom Januar","Betrag 42,00 Euro","Zahlung bis 31.01.2027"]:["Betreff: Rechnung Testprojekt","Absender: Musterverein","Datum: 12.12.2026"];
 +      lines.forEach((s,i)=>g.fillText(s,168,(window.sheet===2?342:220)+i*91));
++        g.restore();
 +      g.filter="none";
 +    };
 +    draw();window.animation=setInterval(draw,75);
@@ -1575,7 +1901,7 @@ index 5b15147..51071f1 100644
    const code=p.getByLabel("Einmaliger Kopplungscode (10 Minuten)");await code.waitFor();const secret=await code.inputValue();
    bridge=spawn("python3",[path.join(letters,"meet_bridge/test_driver.py"),origin,String(port),vault],{stdio:["pipe","ignore","ignore"]});bridge.stdin.end(secret+"\n");
    for(let i=0;i<20;i++){await p.getByRole("button",{name:"Verbindung aktualisieren"}).click();if(await p.getByText("Framework verbunden.",{exact:true}).count())break;await wait(500)}
-@@ -67,9 +169,9 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
+@@ -67,9 +193,9 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
    await frame.locator("#private-detail .private-preview img").waitFor({timeout:20000});await frame.getByRole("button",{name:"Seite 2",exact:true}).click();await frame.locator("img[alt=\"Original Seite 2\"]").waitFor({timeout:20000});
    const download=c.waitForEvent("download");await frame.getByRole("button",{name:"Original herunterladen",exact:true}).click();assert.ok((await download).suggestedFilename());
    await frame.locator("#nav-research").click();await frame.locator("#private-question").fill("Fortsetzung Betrag");await frame.locator("[data-private-agent=Ananta]").click();await frame.locator("#private-results").getByText(/42,00 Euro/).first().waitFor({timeout:20000});
