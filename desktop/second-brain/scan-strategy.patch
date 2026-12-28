@@ -1,5 +1,5 @@
 diff --git a/meet_bridge/bridge.py b/meet_bridge/bridge.py
-index a4303de..1efb4ec 100755
+index a4303de..5938e64 100755
 --- a/meet_bridge/bridge.py
 +++ b/meet_bridge/bridge.py
 @@ -99,6 +99,9 @@ def process(private,job,vault,port):
@@ -12,6 +12,25 @@ index a4303de..1efb4ec 100755
          else:
              body=action_call(vault,port,request)
          response={"status":200,"body":body}
+@@ -126,7 +129,7 @@ def run(state,vault,port,origin,status_path=None):
+     if state["origin"]!=origin or not ROOM.fullmatch(state["roomId"]):raise SystemExit("Bridge config does not match origin.")
+     private=serialization.load_pem_private_key(state["privateKey"].encode(),password=None)
+     credential=state["credential"];pool=concurrent.futures.ThreadPoolExecutor(max_workers=1);future=None
+-    last_heartbeat=0;last_write=0
++    last_heartbeat=0;last_write=0;active_until=0
+     def status(value,force=False):
+         nonlocal last_write
+         now=time.time()
+@@ -148,7 +151,8 @@ def run(state,vault,port,origin,status_path=None):
+                 if job:
+                     if future is not None or job.get("roomId")!=state["roomId"]:raise ValueError("room mismatch")
+                     future=pool.submit(process,private,job,vault,port)
+-                time.sleep(2)
++                    active_until=time.monotonic()+5
++                time.sleep(.20 if time.monotonic()<active_until else 2)
+             except urllib.error.HTTPError as e:
+                 if e.code in (401,403):status("revoked",True);raise SystemExit("Bridge entkoppelt; neue ausdrückliche Kopplung erforderlich.")
+                 status("offline");time.sleep(4)
 diff --git a/meet_bridge/scan_strategy.py b/meet_bridge/scan_strategy.py
 new file mode 100644
 index 0000000..8ecb754
