@@ -185,3 +185,23 @@ Der orange Rahmen markiert einen Ausschnitt mit Schriftmerkmalen. Der Scanner ze
 Das normale Firefox-Replay mit ANANTA_ATLAS_TEST=1 bleibt lokal. Nur für eine ausdrücklich für TypeSafe freigegebene Aufnahme zusätzlich ANANTA_ATLAS_JEV_CROPS=1 setzen. Dazu werden die lokale Bridge mit scan_vision.py, SB_STRATEGY_ROOT und TYPESAFE_API_KEY_FILE benötigt. Der Test nutzt einen isolierten Raum, aktiviert den kostenpflichtigen Modus „Bild + OCR“ über die Oberfläche und setzt das Limit auf 100. Nicht mit ANANTA_TEST_JEV oder ANANTA_TEST_IMAGE_DECISIONS kombinieren.
 
 Im A4-Modus werden ausschließlich ausgewählte, für OCR vorbereitete Ausschnitte der virtuellen Seite mit höchstens acht zugehörigen Textzeilen verarbeitet. Der Abschlusslauf bleibt lokal. Die Diagnose vision zählt Versuche, Antworten, angewandte Entscheidungen, geschätzte Kosten und Antwortzeiten einschließlich Bridge. Veraltete Entscheidungen haben keine Wirkung. Die Kamera kann bei jedem Replay andere Zwischenbilder erfassen. Deshalb sind einzelne Läufe keine Messung der tatsächlichen Textgenauigkeit.
+
+### A4 in Schichten ab v35
+
+Unter „Übersicht & Details“ ist „Erst Bild · OCR beim Prüfen“ voreingestellt. Beim Bewegen entstehen die virtuelle Seite, ihre Struktur und die Detailkarte. „Prüfen · OCR starten“ liest anschließend die eingefrorene Seite und die einzelnen Blöcke. Die Auswahl „OCR auch live“ erhält die laufende Erkennung. Die optionalen Jev-Bildmodi aktivieren ebenfalls die Live-OCR. Die Freigabe bleibt beim Start aus. Der Abschlusslauf bleibt lokal.
+
+- Türkis zeigt geometrisch erkannte Felder. Horizontalen Linien folgen Prüfungen auf senkrechte Trennstriche im tatsächlichen Bild. Benachbarte Zeilen stützen die Position von unterbrochenen Kanten. Eine bereits bestätigte Spalte übersteht kurze Aussetzer. Neue Details an einer anderen Stelle lassen sie nicht verfallen.
+- Während des Bildaufbaus kennzeichnet Grün ausreichend vergrößerte, scharfe Bildteile und Blau noch offene Bereiche. Orange markiert den nächsten Ausschnitt, der möglichst näher gezeigt werden soll. Tabellenfelder können einzeln angeheftet werden. Im Live-OCR-Modus steht Grün für das erreichte Leseziel.
+- Die OCR-Konfidenz bewertet ausschließlich gelesenen Text. Fehlende Zeilen, leere Felder und Zahlenkonflikte bleiben prüfpflichtig. Die Anzahl der Felder ist kein Nachweis einer vollständigen Tabelle. Bei Knicken, starken Schatten oder fehlenden Außenkanten können Felder zusammenfallen.
+
+#### Vergleich mit identischen Aufnahmebildern
+
+Im gebauten Meet-Projekt startet der folgende Befehl einen lokalen Test mit Firefox und FFmpeg. Er erwartet die A4-Aufzeichnung mit VP8 und 1600 × 1522 Pixeln. Pfade für die aufgenommene Datei und die optionale, passende Teilabschrift außerhalb des Projekts setzen.
+
+```sh
+ANANTA_SCAN_REPLAY="$VIDEO" ANANTA_ATLAS_REFERENCE="$REFERENCE" node test/atlas-fixed.mjs
+```
+
+Der Test übernimmt die komprimierten Frames ohne erneute Kodierung. Firefox dekodiert jedes Bild. Nur die oberen 900 Pixel gelangen in die Erkennung. Der Test ruft die Bildverarbeitung mit den aufgezeichneten Zeitstempeln auf und kontrolliert die Anzahl der dekodierten Frames. Interne Mindestabstände für die Übernahme neuer Details bleiben aktiv. Damit beide Versionen dieselbe Ausgangslage haben, entfällt die asynchrone Live-OCR im Vergleich. Der echte lokale OCR-Abschluss läuft in beiden Versionen. Das Ergebnis enthält Zähler und eine Zeitreihe, keinen erkannten Text. Die Zahl geordneter Treffer ist die Länge der längsten gemeinsamen Teilfolge der normalisierten Referenz- und OCR-Tokens. Zusätzliche Wörter werden hierbei nicht abgezogen.
+
+Der Echtzeittest mit ANANTA_ATLAS_TEST=1 und test/replay-scanner.test.js prüft weiterhin den Kamerapfad samt Bedienoberfläche. Er vergleicht den ausgelieferten Scanner mit dem Quellcode. Für „OCR auch live“ zusätzlich ANANTA_ATLAS_LIVE=1 setzen. Für einen isolierten Vergleich einer anderen gebauten Version können ANANTA_ATLAS_PUBLIC auf das Verzeichnis browser und ANANTA_ATLAS_SOURCE auf dessen second-brain/camera.js gesetzt werden.
