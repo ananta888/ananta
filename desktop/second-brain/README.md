@@ -163,3 +163,25 @@ Die registrierten Kamerakacheln bleiben die Quelle. Aus ihnen schätzt der Scann
 Der Knickausgleich unterstützt eine dominante waagerechte oder senkrechte Falte. Mindestens drei übereinstimmende gebogene Drucklinien und eine Bestätigung in einem weiteren Kartenstand sind erforderlich. Zwei affine Teilflächen werden an der Falte ausgerichtet. Komplexe Faltungen, verdeckte Buchstaben oder beliebig gewellte Seiten bleiben Grenzen des Verfahrens.
 
 Für lokale Firefox-Vergleiche mit ANANTA_ATLAS_TEST=1 und ANANTA_SCAN_REPLAY die Variable ANANTA_PAGE_WIDTH auf 2100, 2520 oder 4200 setzen. Die Diagnose rawChanges zählt bisherige Blöcke, die bei der nächsten Layoutprüfung keinen Block gleichen Typs mit über 60 Prozent Flächenüberdeckung mehr haben. changes nutzt dasselbe Maß nach der Stabilisierung. Die Werte hängen von der Anzahl der Layoutprüfungen ab und sind keine Aussage zur inhaltlichen Richtigkeit. Die Diagnose fold gibt an, ob die Korrektur aktiv war.
+
+### Abschlussprüfung auf der korrigierten A4-Seite ab v34
+
+„Prüfen“ bzw. „Seite übernehmen“ hält die A4-Karte an. Der Scanner wartet auf den Abschluss eines laufenden OCR-Auftrags. Die zuletzt registrierten Kamerakacheln werden mit der aktuellen Geometrie, Helligkeit und dem Kontrast zu einer Seite zusammengesetzt. Dieses Bild wird für die JPEG-Ausgabe, die Gesamtprüfung und alle Blockausschnitte verwendet. Positionen und Prozentangaben aus der Live-Vorschau sind vorläufig.
+
+Der Abschluss bestimmt Textbereiche und Tabellenränder neu. Die Linienerkennung arbeitet auf zwei Größen. Für die Blockbildung werden die Zeilen der Gesamt-OCR und zusätzliche Bildbereiche zusammengeführt. Anschließend wird jeder gefundene Block mit seiner ursprünglichen Pixelauflösung separat durch die lokale OCR gelesen. Bei vielen Bereichen dauert dieser Schritt länger. Der Fortschritt wird über die Anzahl der geprüften Blöcke angezeigt.
+
+Die Ergebnisliste ist mit der A4-Ansicht verknüpft. Jeder Eintrag zeigt den gelesenen Text und die niedrigste Konfidenz der gelesenen Zeilen des Blocks. „Kein Text“ bedeutet leer oder unlesbar. Fehlende Zeilen und widersprüchliche Zahlen bleiben prüfpflichtig. Die Prozentangabe für die Gesamtseite kommt aus dem separaten Ganzseitenlauf. Nur eindeutig zugeordnete bessere Lesungen mit identischen Ziffern können dessen Text ersetzen. Die Ergebnisliste ist eine lokale Prüfansicht und wird nicht in das Bild eingebrannt.
+
+Im Firefox-Replay zählen finalBlocks und finalChecked die erkannten und einzeln geprüften Bereiche, finalText die Bereiche mit Text und finalGoal die Bereiche im Ziel. finalCells zählt die geometrisch erkannten Tabellenzellen. Diese Zahlen sind von der laufenden Vorschau getrennt.
+
+### Orientierung über Freiräume und Aufnahmetipp
+
+Bei „Freiräume geprüft“ hat der Scanner das Muster bedruckter und leerer Bereiche innerhalb des sichtbaren Ausschnitts mit der Übersicht verglichen. Es ergänzt die Prüfung von Bezugspunkten. Weißer Rand außerhalb der Kamera wird ausgenommen. Ein leeres Blatt reicht nicht aus, um eine Position zu bestimmen.
+
+Der orange Rahmen markiert einen Ausschnitt mit Schriftmerkmalen. Der Scanner zerlegt lange Zeilen in kleinere Ziele und berücksichtigt lokale Bildschärfe, Vergrößerung und OCR-Konfidenz. Ein angehefteter Block hat Vorrang. Die Pfeile gelten für die Bewegung des Blatts vor einer festen Kamera. Bei unsicherer Position zuerst wieder einen bekannten Bereich zeigen.
+
+### Vergleich mit Jev im Modus „Bild + OCR“
+
+Das normale Firefox-Replay mit ANANTA_ATLAS_TEST=1 bleibt lokal. Nur für eine ausdrücklich für TypeSafe freigegebene Aufnahme zusätzlich ANANTA_ATLAS_JEV_CROPS=1 setzen. Dazu werden die lokale Bridge mit scan_vision.py, SB_STRATEGY_ROOT und TYPESAFE_API_KEY_FILE benötigt. Der Test nutzt einen isolierten Raum, aktiviert den kostenpflichtigen Modus „Bild + OCR“ über die Oberfläche und setzt das Limit auf 100. Nicht mit ANANTA_TEST_JEV oder ANANTA_TEST_IMAGE_DECISIONS kombinieren.
+
+Im A4-Modus werden ausschließlich ausgewählte, für OCR vorbereitete Ausschnitte der virtuellen Seite mit höchstens acht zugehörigen Textzeilen verarbeitet. Der Abschlusslauf bleibt lokal. Die Diagnose vision zählt Versuche, Antworten, angewandte Entscheidungen, geschätzte Kosten und Antwortzeiten einschließlich Bridge. Veraltete Entscheidungen haben keine Wirkung. Die Kamera kann bei jedem Replay andere Zwischenbilder erfassen. Deshalb sind einzelne Läufe keine Messung der tatsächlichen Textgenauigkeit.

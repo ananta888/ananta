@@ -99,10 +99,10 @@ index bfe3a73..c3f984a 100644
   [...document.querySelectorAll('input[type="password"]')].some(x=>x.value.length>0);}
  let swRegistration=null;
 diff --git a/frontend/second-brain/camera.js b/frontend/second-brain/camera.js
-index ec45152..fd8b93d 100644
+index ec45152..b866a31 100644
 --- a/frontend/second-brain/camera.js
 +++ b/frontend/second-brain/camera.js
-@@ -102,3 +102,2836 @@ window.SB_CAMERA=(()=>{
+@@ -102,3 +102,3096 @@ window.SB_CAMERA=(()=>{
   update();
   return {bind,stop,update,get active(){return !!stream}};
  })();
@@ -416,10 +416,11 @@ index ec45152..fd8b93d 100644
 +  const photo=el("preview"),p=pages[selected];
 +  resetLayer(reviewMarks,photo);
 +  if(p&&photo.src===p.url&&photo.complete&&photo.naturalWidth){
-+   regions(reviewMarks,photo,p.boxes,[0,0,1,1]);
++   const boxes=p.atlas?.lines?.map(l=>[l.x,(l.y-l.h/2)*210/297,l.r,(l.y+l.h/2)*210/297,l.score,l.text,l.words])||p.boxes;
++   regions(reviewMarks,photo,boxes,[0,0,1,1]);
 +   if(review&&!stream&&(p.boxes?.length||p.atlas)&&displayed?.page!==p){
 +    const sheet=finalForm(p,photo);sheet.page=p;paintPage(sheet,true);
-+    el("angle").textContent="DIN A4 · 210 × 297 mm";motion("Endergebnis · Zeile wählen");
++    el("angle").textContent="DIN A4 · 210 × 297 mm";motion(p.atlas?"Endergebnis · Block oder Zeile wählen":"Endergebnis · Zeile wählen");
 +   }
 +  }
 + }
@@ -455,7 +456,7 @@ index ec45152..fd8b93d 100644
 +   if(id!==epoch||!(group===last||group===sweep||group===partial))return;
 +   const {data}=await api.recognize(c,{rotateAuto:false,...(tile?{tessedit_pageseg_mode:tile.type==="Textblock"||tile.multi?"6":"7"}:{})},{text:true,blocks:true});
 +   if(id!==epoch||!(group===last||group===sweep||group===partial))return;
-+   if(tile?.block&&!group.tiles.includes(tile.block))return;
++   if(tile?.block&&(atlasBusy||!group.tiles.includes(tile.block)))return;
 +   if(tile?.block)tile.block.visualRead=tile.time;
 +   if(tile?.block&&tile.block.tries===1){
 +    const lines=(data.blocks||[]).flatMap(b=>(b.paragraphs||[]).flatMap(p=>p.lines||[]));
@@ -478,7 +479,7 @@ index ec45152..fd8b93d 100644
 +   if(group===last||group===partial)wholePreview(group,rect,group.live.boxes);
 +   if(group===last)regions(marks,video,group.live.boxes,rect);
 +  }catch{
-+   if(tile&&group===sweep&&id===epoch){
++   if(tile&&group===sweep&&id===epoch&&!atlasBusy){
 +    tile.score=0;if(tile.block)tile.block.score=0;el("zone-status").textContent="Bereich nicht lesbar · erneut zeigen";
 +   }
 +  }finally{if(id===epoch)inspecting=false}
@@ -522,7 +523,7 @@ index ec45152..fd8b93d 100644
 +  else{pages.push(page);selected=pages.length-1}
 +  if(movie&&!movie.ending&&page.atlas){
 +   const bitmap=surface(1260,1782);
-+   bitmap.getContext("2d").drawImage(sweep.paper,0,0,1260,1782);
++   bitmap.getContext("2d").drawImage(sweep.finalImage||sweep.paper,0,0,1260,1782);
 +   const form=surface(1260,1782);drawForm(form,finalForm(page,bitmap));
 +   movie.result={page:{...page,ocr:page.ocr||{text:"",confidence:0}},bitmap,form};
 +  }else if(movie&&!movie.ending&&page.ocr){
@@ -859,14 +860,14 @@ index ec45152..fd8b93d 100644
 +  if(!active||!stripMode())el("resolution").hidden=true;
 +  el("clean").parentElement.hidden=atlasMode();el("atlas-help").hidden=!atlasMode();el("static").hidden=stripMode()||atlasMode();el("strip").hidden=!stripMode();
 +  el("build").hidden=!active&&review&&n>0&&!pages[selected]?.boxes?.length&&!pages[selected]?.atlas;
-+  el("sheet-name").textContent=review&&!active?"DIN A4 · Seite "+(selected+1):"A4 Live · v33";
++  el("sheet-name").textContent=review&&!active?"DIN A4 · Seite "+(selected+1):"A4 Live · v34";
 +  if(!active&&!review){
 +   tiltStatus(null);motion("Kamera starten");
 +   el("stats").textContent=stripMode()?"Blatt langsam nach oben ziehen":"Alle vier Ecken zeigen";
 +  }
 +  const current=pages[selected];
 +  el("read").hidden=!current?.ocr;
-+  el("score").textContent=current?.ocr?(current.weak?"Prüfen · OCR ":"OCR " )+Math.round(current.ocr.confidence)+" % · "+(current.photo?"Foto":current.samples+(current.strip?" Streifen":" Bilder"))+" · Text prüfen":"";
++  el("score").textContent=current?.ocr?(current.weak?"Prüfen · OCR ":"OCR " )+Math.round(current.ocr.confidence)+" %"+(current.atlas?" Gesamtseite":"")+" · "+(current.photo?"Foto":current.samples+(current.strip?" Streifen":" Bilder"))+" · Text prüfen":"";
 +  el("text").textContent=current?.ocr?.text||"";
 +  el("start").hidden=active||n>=10;
 +  el("start").disabled=saving||!!candidate;
@@ -943,7 +944,7 @@ index ec45152..fd8b93d 100644
 + const explanations={
 +  metrics:"Nur Bewegungs-, Neigungs-, Überlappungs- und OCR-Stufen. Keine Bilder oder Texte.",
 +  image:"Dokumentausschnitte mit sichtbarem Inhalt an TypeSafe, ohne OCR-Text. Jev prüft die Bildqualität.",
-+  "image-ocr":"Dokumentausschnitte und bis zu 8 zugehörige Textzeilen an TypeSafe. Jev prüft Bildqualität und Textabweichungen."
++  "image-ocr":"Dokumentausschnitte und bis zu 8 zugehörige Textzeilen an TypeSafe. Jev prüft Bildqualität und Textabweichungen. Bei „Übersicht & Details“ stammt das Bild aus der korrigierten virtuellen A4-Seite, ohne Markierungen. Die Abschlussprüfung läuft lokal."
 + };
 + jevMode.value="metrics";jev.checked=false;
 + jevMode.onchange=()=>{jev.checked=false;resetStrategy()};
@@ -969,8 +970,9 @@ index ec45152..fd8b93d 100644
 + const feedback={clear:"Schrift klar",small:"Näher heran",blur:"Ruhig halten und fokussieren",light:"Licht ändern",angle:"Blatt gerade halten",partial:"Mit Überlappung zeigen",unknown:"Bild unsicher"};
 + async function adviseCrop(s,tile,boxes){
 +  const now=performance.now(),id=serial,mode=jevMode.value,block=tile.block;
++  const currentBlock=()=>!block?null:s.tiles.find(a=>a.id===block.id&&a.visualRead===tile.time);
 +  const valid=()=>id===serial&&jev.checked&&mode===jevMode.value&&!atlasBusy&&s===sweep&&stream&&visible()&&!s.lost&&
-+   (!block||s.tiles.includes(block)&&block.visualRead===tile.time);
++   (!block||!!currentBlock());
 +  if(!visual()||!jev.checked||!s||s.lost||atlasBusy||strategyBusy||meter.calls>=limitCalls()||now<sendAfter)return;
 +  if(block)block.visualRead=tile.time;
 +  if(!valid())return;
@@ -991,14 +993,23 @@ index ec45152..fd8b93d 100644
 +  if(s.sentCrops.has(key))return;
 +  s.sentCrops.add(key);
 +  if(block)block.checkUntil=now+12000;
-+  try{await requestAdvice(s,now,id,valid,payload,key,block)}
-+  finally{if(block)block.checkUntil=0}
++  try{await requestAdvice(s,now,id,valid,payload,key,block,currentBlock)}
++  finally{const current=currentBlock();if(current)current.checkUntil=0;if(block)block.checkUntil=0}
 + }
-+ async function requestAdvice(s,now,id,valid,payload,key,block){
++ async function requestAdvice(s,now,id,valid,payload,key,block,currentBlock){
++  const stats=payload.mode?(s.vision??={attempts:0,replies:0,applied:0,rows:0,cost:0,latencyMs:[],presets:{},agreement:{},quality:{}}):null;
++  if(stats){stats.attempts++;stats.rows+=payload.rows?.length||0}
 +  const account=meter;strategyBusy=true;sendAfter=now+(payload.mode?3000:2000);account.calls++;showBill();
 +  advice.textContent="Jev prüft …";
 +  try{
 +   const result=await sendStrategy(payload,valid);
++   if(stats&&strategies.has(result.preset)){
++    stats.replies++;stats.latencyMs.push(Math.round(performance.now()-now));
++    if(Number.isFinite(result.cost)&&result.cost>=0)stats.cost+=result.cost;
++    for(const [field,key] of [["presets",result.preset],["quality",result.quality],["agreement",result.agreement]]){
++     if(typeof key==="string"&&/^[a-z]{1,14}$/.test(key))stats[field][key]=(stats[field][key]||0)+1;
++    }
++   }
 +   if(Number.isFinite(result.cost)&&result.cost>=0){account.bill+=result.cost;account.priced++}
 +   else account.unknown++;
 +   if(id!==serial)return;
@@ -1006,6 +1017,8 @@ index ec45152..fd8b93d 100644
 +   if(!strategies.has(result.preset)){advice.textContent="Lokal · Jev pausiert";return}
 +   if(payload.mode){
 +    if(performance.now()-now>12000){advice.textContent="Antwort veraltet";return}
++    if(block)block=currentBlock();
++    stats.applied++;
 +    const mismatch=result.agreement==="mismatch";
 +    if(block&&mismatch){block.visualCheck=true;block.tries=Math.min(1,block.tries);block.changed=true}
 +    if(block&&result.agreement==="match")block.visualCheck=false;
@@ -1285,6 +1298,31 @@ index ec45152..fd8b93d 100644
 +  if(!body.childElementCount)body.textContent="Warte auf zugeordnete OCR-Zeilen …";
 +  body.scrollTop=pos;
 + }
++ function selectResult(s,a){
++  s.focus=a;focusLine=null;
++  for(const node of el("block-results").children)node.setAttribute("aria-pressed",String(node.block===a));
++  drawForm(el("strip-progress"),s,original,null);
++ }
++ function showBlocks(s){
++  const panel=el("block-review"),list=el("block-results");
++  panel.hidden=!s.atlas||!s.final;
++  if(panel.hidden){list.replaceChildren();return}
++  const limit=Number(target.value),pos=list.scrollTop,blocks=s.tiles;
++  const done=blocks.filter(a=>blockDone(a,limit)).length,checked=blocks.filter(a=>a.checked).length;
++  el("block-count").textContent=checked+" / "+blocks.length+" Blöcke geprüft · "+done+" im Ziel";
++  list.replaceChildren(...blocks.map(a=>{
++   const item=document.createElement("button"),title=document.createElement("strong"),score=document.createElement("b"),text=document.createElement("span");
++   item.type="button";item.block=a;item.setAttribute("aria-pressed",String(s.focus===a));
++   title.textContent=a.type+" "+a.id;
++   score.textContent=a.score!=null?a.score+" %":a.checked?"Kein Text":"Ausstehend";
++   score.style.color=a.score==null?"#9dc5d6":blockDone(a,limit)?"#63e4b7":"#ffb799";
++   text.textContent=(a.conflict?"Zahlen prüfen · ":a.incomplete?"Zeile fehlt · ":"")+
++    (a.results?.map(l=>l.text).join("\n")||(a.checked?"Leer oder nicht lesbar":""));
++   item.append(title,score,text);item.onclick=()=>selectResult(s,a);
++   return item;
++  }));
++  list.scrollTop=pos;
++ }
 + function paintPage(s,refresh=false){
 +  if(displayed!==s){if(s.atlas)s.overlay=el("overlay").getAttribute("aria-pressed")!=="false";focusLine=null;displayed=s;refresh=true}
 +  if(!refresh&&performance.now()-(s.painted||0)<100)return;
@@ -1296,7 +1334,7 @@ index ec45152..fd8b93d 100644
 +  el("stats").textContent=(s.final?"Abschluss":"≈ "+fraction+" % Bildhöhe")+" · "+s.lines.length+" Zeilen · "+flagged+" prüfen · "+s.improved+" verbessert";
 +  if(s.atlas)el("stats").textContent=(s.tiles?s.tiles.length+" Blöcke · ":"")+s.cells.length+" Rechtecke · "+s.rules.length+" Linien · "+s.lines.length+" Zeilen · "+flagged+" prüfen";
 +  if(!refresh)return;
-+  showSentences(s);
++  showBlocks(s);showSentences(s);
 +  const list=el("lines"),pos=list.scrollTop,follow=list.childElementCount>0&&list.scrollTop+list.clientHeight>=list.scrollHeight-12&&!focusLine;
 +  list.replaceChildren();
 +  s.lines.forEach((row,i)=>{
@@ -1325,6 +1363,14 @@ index ec45152..fd8b93d 100644
 + el("strip-progress").onclick=e=>{
 +  if(!displayed)return;
 +  const box=e.currentTarget.getBoundingClientRect(),x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.width;
++  if(displayed.atlas&&displayed.final){
++   const b=displayed.tiles.find(a=>x>=a.x&&x<=a.r&&y*297/210>=a.t&&y*297/210<=a.b);
++   if(b){
++    selectResult(displayed,b);
++    const node=[...el("block-results").children].find(n=>n.block===b);
++    node?.scrollIntoView({block:"nearest"});return;
++   }
++  }
 +  if(sweep?.atlas&&sweep===displayed){
 +   const b=sweep.tiles.find(a=>!blockDone(a,Number(target.value))&&x>=a.x&&x<=a.r&&y*297/210>=a.t&&y*297/210<=a.b);
 +   if(b){sweep.pinned=sweep.pinned===b.id?null:b.id;focusBlocks(sweep);paintPage(sweep,true);return}
@@ -1340,7 +1386,7 @@ index ec45152..fd8b93d 100644
 +  const paper=document.createElement("canvas");paper.width=1260;paper.height=1782;
 +  paper.getContext("2d").drawImage(photo,0,0,1260,1782);
 +  const result={paper,height:1782,lines:formRows(page.boxes||[]),improved:page.improved||0,final:true};
-+  if(page.atlas)Object.assign(result,{atlas:true,cells:page.atlas.cells,rules:page.atlas.rules,tiles:page.atlas.blocks});
++  if(page.atlas)Object.assign(result,{atlas:true,lines:page.atlas.lines||result.lines,cells:page.atlas.cells,rules:page.atlas.rules,tiles:page.atlas.blocks});
 +  return result;
 + }
 + function tiltStatus(box){
@@ -1380,7 +1426,7 @@ index ec45152..fd8b93d 100644
 +   const [x,t,r,b,score,line]=box;
 +   const best=locate(s.lines,{x,r,y:(t+b)*height/(2*width),h:(b-t)*height/width});
 +   if(best)box[7]=!!best.conflict||!!(digits(line)&&digits(best.text)&&digits(line)!==digits(best.text));
-+   if(!best||best.score<80||best.score<score+5||digits(line)!==digits(best.text))continue;
++   if(!best||best.conflict||best.score<80||best.score<score+5||digits(line)!==digits(best.text))continue;
 +   if(agreement(line,best.text)<.65||Math.abs(line.length-best.text.length)>line.length*.18)continue;
 +   const i=parts.findIndex(p=>p.trim()===line);
 +   if(i<0||parts.some((p,j)=>j!==i&&p.trim()===line))continue;
@@ -1617,6 +1663,41 @@ index ec45152..fd8b93d 100644
 +  if(Math.abs(a-d)>.085||Math.abs(b+c)>.085||a*d-b*c<.58||a*d-b*c>1.7)return null;
 +  return {step:new DOMMatrix([a,b,c,d,u-a*x-c*y,v-b*x-d*y]),inliers:best};
 + }
++ // Compare the pattern of blank paper and print. Ignore ambiguous patches,
++ // dark occlusions and the white canvas outside the current camera view.
++ function paperPattern(gray){
++  const cells=new Int8Array(35*49);
++  for(let y=0;y<49;y++)for(let x=0;x<35;x++){
++   let edge=0,light=0;
++   for(let j=1;j<=6;j++)for(let i=1;i<=6;i++){
++    const k=(y*8+j)*280+x*8+i,v=gray[k];
++    light+=v;
++    if((gray[k-1]+gray[k+1]+gray[k-280]+gray[k+280])*.25-v>Math.max(7,v*.056))edge++;
++   }
++   if(light>36*48)cells[y*35+x]=edge===0?-1:edge>=4?1:0;
++  }
++  return cells;
++ }
++ function gapEvidence(ref,current,step,pose,width,height){
++  let empty=0,ink=0,emptyHit=0,inkHit=0;
++  const mx=5*(Math.abs(pose.a)+Math.abs(pose.c)),my=5*(Math.abs(pose.b)+Math.abs(pose.d));
++  for(let j=1;j<48;j++)for(let i=1;i<34;i++){
++   const k=j*35+i,a=ref[k];
++   if(!a)continue;
++   const x=i*8+4,y=j*8+4;
++   const u=pose.a*x+pose.c*y+pose.e,v=pose.b*x+pose.d*y+pose.f;
++   if(u<mx||v<my||u>=width-mx||v>=height-my)continue;
++   const l=Math.floor((step.a*x+step.c*y+step.e)/8),t=Math.floor((step.b*x+step.d*y+step.f)/8);
++   if(l<1||l>=34||t<1||t>=48)continue;
++   const b=current[t*35+l];
++   if(!b)continue;
++   if(a<0){empty++;if(b<0)emptyHit++}
++   else{ink++;if(b>0)inkHit++}
++  }
++  // Both classes must be represented. A blank sheet cannot authorize a pose.
++  if(Math.min(empty,ink)<12||inkHit<5||emptyHit<5)return null;
++  return {score:.5*(emptyHit/empty+inkHit/ink),empty,ink};
++ }
 + function trackPage(s,guess){
 +  warpPage(s.probe,guess);
 +  const frame=pageGray(s.probe),pairs=[];
@@ -1633,7 +1714,9 @@ index ec45152..fd8b93d 100644
 +  if(fit.inliers.length<14&&fit.inliers.reduce((n,p)=>n+p.score,0)<.73*fit.inliers.length)return null;
 +  const pose=guess.multiply(fit.step),scale=Math.hypot(pose.a,pose.b)/s.scale0;
 +  if(scale<.65||scale>5||Math.abs(pose.b/pose.a)>.5)return null;
-+  return {pose,scale,points:fit.inliers};
++  const gaps=gapEvidence(s.pattern??=paperPattern(s.ref),paperPattern(frame),fit.step,pose,video.videoWidth,video.videoHeight);
++  if(gaps&&gaps.score<.46&&fit.inliers.length<14)return null;
++  return {pose,scale,points:fit.inliers,gaps};
 + }
 + // On loss of lock search over the complete overview at several distances.
 + // Projections only nominate poses. Verify each on the original fine features.
@@ -1697,9 +1780,9 @@ index ec45152..fd8b93d 100644
 +   if(!fit||fit.points.length<7)continue;
 +   const avg=fit.points.reduce((n,p)=>n+p.score,0)/fit.points.length;
 +   if(avg<.72)continue;
-+   const score=fit.points.length*avg*avg*c.score;
++   const score=fit.points.length*avg*avg*c.score*(fit.gaps ? .45+fit.gaps.score : 1);
 +   if(score>rank){rank=score;winner=fit}
-+   if(avg>.80&&fit.points.length>=30)break;
++   if(avg>.80&&fit.points.length>=30&&(!fit.gaps||fit.gaps.score>.64))break;
 +  }
 +  return winner;
 + }
@@ -1967,20 +2050,33 @@ index ec45152..fd8b93d 100644
 + function atlasOverlay(g,s,w){
 +  const k=w/630;
 +  g.save();
-+  for(const block of s.tiles||[]){
++  const labels=[];
++  for(const block of [...(s.tiles||[])].sort((a,b)=>Number(b===s.focus)-Number(a===s.focus))){
 +   const done=blockDone(block,Number(target.value)),active=block===s.focus;
 +   const color=done?"#078359":block.conflict?"#943583":block.score==null?"#1668ac":"#c4374d";
 +   g.fillStyle=color+(active?"2b":"10");g.strokeStyle=color;g.lineWidth=active?6:1.6;
 +   const rect=[block.x*w,block.t*w,(block.r-block.x)*w,block.h*w];
 +   g.fillRect(...rect);g.strokeRect(...rect);
-+   if(active){
-+    g.fillStyle=color;g.fillRect(block.x*w,Math.max(0,block.t*w-30),116,30);
-+    g.fillStyle="#fff";g.font="bold 22px sans-serif";g.textBaseline="top";
-+    g.fillText("#"+block.id+(block.score==null?"":" · "+block.score+"%"),block.x*w+4,Math.max(0,block.t*w-30)+3,108);
++   if(active||block.score!=null||s.final&&block.checked){
++    const small=!active;
++    const label="#"+block.id+(block.score==null?(block.checked?" –":""):" · "+block.score+"%");
++    const h=small?20:30,tagWidth=small?96:138;
++    const x=Math.min(w-tagWidth,Math.max(0,block.x*w-tagWidth)),y=Math.max(0,block.t*w-h);
++    if(!active&&labels.some(l=>l.x<x+tagWidth&&l.x+l.w>x&&l.y<y+h&&l.y+l.h>y))continue;
++    labels.push({x,y,w:tagWidth,h});
++    g.fillStyle=color;g.fillRect(x,y,tagWidth,h);
++    g.fillStyle="#fff";g.font=small?"bold 16px sans-serif":"bold 22px sans-serif";g.textBaseline="top";
++    g.fillText(label,x+3,y+2,tagWidth-6);
 +   }
 +  }
 +  g.lineWidth=2;g.strokeStyle="#098776";
 +  for(const [x,t,r,b] of s.cells||[])g.strokeRect(x*k,t*k,(r-x)*k,(b-t)*k);
++  if(s.guide&&!s.final){
++   const a=s.guide;
++   g.save();g.fillStyle="#ffb65438";g.fillRect(a.l*w,a.t*w,(a.r-a.l)*w,(a.b-a.t)*w);
++   g.strokeStyle="#102633";g.lineWidth=8;g.strokeRect(a.l*w,a.t*w,(a.r-a.l)*w,(a.b-a.t)*w);
++   g.strokeStyle="#ffb654";g.lineWidth=5;g.strokeRect(a.l*w,a.t*w,(a.r-a.l)*w,(a.b-a.t)*w);g.restore();
++  }
 +  if(s.pose&&!s.lost){
 +   g.beginPath();for(const p of locateView(s))g.lineTo(p.x*w/280,p.y*w/280);
 +   g.closePath();g.lineWidth=6;g.strokeStyle="#188de4";g.stroke();
@@ -2168,9 +2264,9 @@ index ec45152..fd8b93d 100644
 + function layoutChanges(before,after){
 +  return before.filter(a=>!after.some(b=>a.type===b.type&&blockOverlap(a,b)>.6)).length;
 + }
-+ function refreshBlocks(s){
++ function pageZones(s){
 +  const c=surface(840,1188),g=c.getContext("2d",{willReadFrequently:true});
-+  lighting(s);g.drawImage(s.preview,0,0);
++  g.drawImage(s.preview,0,0);
 +  // Remove only supported rules from the layout probe, never the source.
 +  // Normalize only the layout copy. Leave captured paper pixels intact.
 +
@@ -2217,6 +2313,10 @@ index ec45152..fd8b93d 100644
 +   else rows.push(z);
 +  }
 +  zones.push(...rows.filter(z=>z.b-z.t>=3&&z.r-z.x>=Math.min(18,z.b-z.t)));
++  return zones;
++ }
++ function refreshBlocks(s){
++  const c=s.preview,zones=pageZones(s);
 +  const raw=textLayout(zones,s.cells,c.width);
 +  const blocks=textLayout(settleRows(s,zones,c.width),s.cells,c.width),remaining=new Set(s.tiles);
 +  s.rawChanges=(s.rawChanges||0)+layoutChanges(s.rawBlocks||[],raw);
@@ -2236,28 +2336,20 @@ index ec45152..fd8b93d 100644
 +   }
 +   if(old)remaining.delete(old);
 +   a.id=old?.id??++s.blockNumber;
-+   const same=old&&overlap>.73&&old.rows.length===a.rows.length&&old.type===a.type&&
++   const same=old&&a.stamp===old.stamp&&overlap>.73&&old.rows.length===a.rows.length&&old.type===a.type&&
 +    a.rows.every((r,i)=>blockOverlap(r,old.rows[i])>.6);
 +   a.readings=same?old.readings:[];
 +   a.visualCheck=!!old&&old.visualCheck;a.score=same?old.score:null;a.conflict=same&&old.conflict;
-+   // Reuse a line across a paragraph split only at the same physical position.
-+   // Do not infer completion of new rows from neighbouring OCR confidence.
-+   if(!same&&a.type!=="Formularfeld"){
-+    const retained=[];
-+    for(const row of a.rows){
-+     const line=s.lines.find(l=>!l.conflict&&l.h>0&&blockOverlap(row,{x:l.x,r:l.r,t:l.y-l.h/2,b:l.y+l.h/2})>.68);
-+     if(line)retained.push([line.x,line.y-line.h/2,line.r,line.y+line.h/2,line.score,line.text]);
-+    }
-+    if(retained.length)acceptBlock(a,retained,0,1);
-+   }
 +   a.lastRead=old?.lastRead||0;
++   if(same&&["x","t","r","b"].every(k=>a[k]===old[k])){
++    a.visualRead=old.visualRead;a.checkUntil=old.checkUntil;
++   }
 +   a.tries=same&&a.stamp===old.stamp?old.tries:0;
 +   a.changed=!!old&&a.stamp!==old.stamp;
 +   a.retryLine=same&&a.stamp===old.stamp?old.retryLine:null;
-+   a.bestDetail=same?old.bestDetail:0;
-+   a.lastProbe=same?old.lastProbe:0;
++
 +  }
-+  s.tiles=blocks;s.layoutRevision=s.revision;
++  s.tiles=blocks;s.runs=printRuns(s.preview);s.layoutRevision=s.revision;
 +  // Preserve good readings even when the segmentation temporarily misses
 +  // their row. Count only local changes when discarding stale weak OCR.
 +  s.lines=s.lines.filter(l=>{
@@ -2269,7 +2361,7 @@ index ec45152..fd8b93d 100644
 +   return !l.absent||l.absent<3||l.score>=75;
 +  });
 + }
-+ function blockDone(a,limit){return a.score!=null&&a.score>=limit&&!a.conflict&&!a.visualCheck}
++ function blockDone(a,limit){return a.score!=null&&a.score>=limit&&!a.incomplete&&!a.conflict&&!a.visualCheck}
 + function acceptBlock(block,boxes,offset,height){
 +  // Scores are never averaged: the weakest expected line controls the block.
 +  const groups=[];
@@ -2286,7 +2378,80 @@ index ec45152..fd8b93d 100644
 +   if(prev&&digits(prev.text)!==digits(text)&&(digits(prev.text)||digits(text)))block.conflict=true;
 +   if(!prev||score>prev.score)block.readings[idx]={text,score};
 +  }
++  block.missing=groups.filter((_,i)=>!block.readings[i]).length;
 +  block.score=groups.length?Math.min(...groups.map((_,i)=>block.readings[i]?.score??0)):0;
++ }
++ // Use short runs of printed marks between gaps as movable camera targets.
++ // Coordinates use page-width units, independently of the capture resolution.
++ function printRuns(preview){
++  const pixels=pageGray(preview),runs=[];
++  for(let y=6;y<1176;y+=12){
++   let first=-1,last=-1,marks=0;
++   for(let x=6;x<840;x+=6){
++    let edges=0;
++    if(x<828)for(let j=y;j<y+12;j++)for(let i=x;i<x+6;i++){
++     const k=j*840+i;
++     if(pixels[k]<215&&Math.max(pixels[k-2],pixels[k+2])-pixels[k]>30)edges++;
++    }
++    if(edges>=3){
++     if(first<0)first=x;
++     last=x;marks++;
++    }
++    if(first>=0&&(x-last>=18||x===834)){
++     if(marks>=3)runs.push({x:first/840,r:(last+6)/840,t:y/840,b:(y+12)/840});
++     first=-1;marks=0;
++    }
++   }
++  }
++  return runs;
++ }
++ function guideTarget(s,limit,now){
++  const pinned=s.tiles.find(a=>a.id===s.pinned&&!blockDone(a,limit));
++  let best=null,rank=-Infinity;
++  for(const run of s.runs||[]){
++   const y=(run.t+run.b)/2;
++   const hit=a=>y>=a.t-.004&&y<=a.b+.004&&Math.min(a.r,run.r)-Math.max(a.x,run.x)>.008;
++   const a=pinned||s.tiles.find(hit);
++   if(pinned&&!hit(pinned)||a&&blockDone(a,limit))continue;
++   const l=Math.max(a?.x??0,run.x),r=Math.min(a?.r??1,run.r);
++   const reading=s.lines.find(z=>Math.abs(z.y-y)<.009&&Math.min(z.r,r)-Math.max(z.x,l)>.5*(r-l));
++   if(!pinned&&!a?.visualCheck&&!a?.conflict&&reading&&!reading.conflict&&reading.score>=limit)continue;
++   // A very long line may need several visits. Split on the page, then
++   // use local detail and the weakest reading to choose the next section.
++   const n=Math.max(1,Math.ceil((r-l)/.34));
++   for(let i=0;i<n;i++){
++    const x0=l+(r-l)*i/n,x1=l+(r-l)*(i+1)/n,x=(x0+x1)/2;
++    const q=foldPoint(s.fold,x,y),k=Math.min(17,Math.max(0,Math.floor(q.y*280/22)))*14+Math.min(13,Math.max(0,Math.floor(q.x*14)));
++    const detail=s.quality[k],focus=s.focusMap?.[k]||0;
++    const prev=s.guide,held=prev&&Math.abs(prev.x-x)<.055&&Math.abs(prev.y-y)<.024;
++    const age=held?now-prev.since:0;
++    const score=(a?2:0)+(a?.conflict||a?.visualCheck?2:0)+
++     (1-(reading?.score??a?.score??40)/100)*3+Math.min(2,(r-l)*9)+
++     5/Math.max(1,detail)+Math.max(0,.65-focus)*2+
++     (held&&age<2600?6:0)-(held&&age>6000?4:0)-y*.17;
++    if(score>rank){
++     rank=score;best={x,y,l:Math.max(0,x0-.012),r:Math.min(1,x1+.012),t:Math.max(0,y-.024),
++      b:Math.min(396/280,y+.024),id:a?.id,detail,since:held?prev.since:now};
++    }
++   }
++  }
++  return best;
++ }
++ function guideDirection(p,w,h,zoom,detail){
++  const dx=p.x/w-.5,dy=p.y/h-.5;
++  if(Math.abs(dx)>.22||Math.abs(dy)>.19){
++   if(Math.abs(dx)>Math.abs(dy))return dx>0?"← Blatt nach links":"→ Blatt nach rechts";
++   return dy>0?"↑ Blatt nach oben":"↓ Blatt nach unten";
++  }
++  if(zoom<Math.min(3.2,Math.max(1.7,detail*1.12)))return "Langsam näher heran";
++  return "Kurz ruhig halten · auf Schärfe achten";
++ }
++ function guideMessage(s){
++  const a=s.guide;
++  if(!a)return "";
++  const q=foldPoint(s.fold,a.x,a.y),p=s.pose.transformPoint({x:q.x*280,y:q.y*280});
++  const where=(a.y<.47?"oben":a.y>.94?"unten":"mittig")+(a.x<.34?" links":a.x>.66?" rechts":"");
++  return (a.id?"Block "+a.id:"Schrift")+" · "+where+" · "+guideDirection(p,video.videoWidth,video.videoHeight,s.zoom,a.detail);
 + }
 + function focusBlocks(s){
 +  const limit=Number(target.value),pending=s.tiles.filter(a=>!blockDone(a,limit));
@@ -2298,17 +2463,18 @@ index ec45152..fd8b93d 100644
 +   return p.x>0&&p.x<video.videoWidth&&p.y>0&&p.y<video.videoHeight;
 +  };
 +  const now=performance.now();
-+  const rank=a=>(a===selected?100:0)+(a.visualCheck?15:0)+(a.changed?4:0)+(visible(a)?5:0)+
++  s.guide=guideTarget(s,limit,now);
++  const rank=a=>(a===selected?100:0)+(s.guide?.id===a.id?6:0)+(a.visualCheck?15:0)+(a.changed?4:0)+(visible(a)?5:0)+
 +   (a.score==null?3:0)+(a.r-a.x>.09?2:0)-(a.lastRead&&now-a.lastRead<1600?9:0)-a.tries*3-a.y;
 +  pending.sort((a,b)=>rank(b)-rank(a));
 +  const next=pending.find(a=>a.tries<2&&!(a.checkUntil>performance.now()));
-+  s.focus=selected||next||pending.find(a=>visible(a)&&!a.conflict)||pending[0]||null;
++  s.focus=selected||pending.find(a=>a.id===s.guide?.id)||next||pending.find(a=>visible(a)&&!a.conflict)||pending[0]||null;
 +  const done=s.tiles.length-pending.length;
 +  const panel=el("map");panel.hidden=false;
 +  el("map-hint").textContent=done+" / "+s.tiles.length+" Blöcke im Ziel · je Zeile ≥ "+limit+" %";
 +  const f=s.focus;
 +  const tag=a=>a.type+" "+a.id+" · "+(a.visualCheck?"Jev · prüfen":a.conflict?"Zahlen prüfen":a.score==null?"offen":a.score+" %");
-+  el("zone-status").textContent=f?tag(f)+" · "+Math.round(f.x*210)+" × "+Math.round(f.t*210)+" mm"+(f.tries>=2?" · näher zeigen":""):s.tiles.length?"Alle erkannten Blöcke im Ziel":"Suche Textbereiche …";
++  el("zone-status").textContent=f?tag(f)+" · "+Math.round(f.x*210)+" × "+Math.round(f.t*210)+" mm"+(s.guide?" · orange markiert":f.tries>=2?" · näher zeigen":""):s.tiles.length?"Alle erkannten Blöcke im Ziel":"Suche Textbereiche …";
 +  const key=pending.map(a=>[a.id,a.score,a.conflict,a===f,a===selected].join("-")).join(",");
 +  const list=el("block-list");
 +  if(list.dataset.key!==key){
@@ -2327,39 +2493,6 @@ index ec45152..fd8b93d 100644
 +  if(el("atlas-finish").textContent!==caption)el("atlas-finish").textContent=caption;
 +  return next;
 + }
-+ // Once both OCR variants are exhausted, inspect just the weak region.
-+ // It need not contain an entire raster tile to qualify for another read.
-+ function freshBlock(s,a){
-+  const now=performance.now();
-+  if(!a||s.fold||s.lost||preset(s)==="steady"&&s.zoom<1.3||s.zoom<1.10||now-a.lastProbe<550||a.conflict)return null;
-+  a.lastProbe=now;
-+  const corners=[[a.x,a.t],[a.r,a.t],[a.r,a.b],[a.x,a.b]];
-+  if(!corners.every(([x,y])=>{
-+   const p=s.pose.transformPoint({x:x*280,y:y*280});
-+   return p.x>1&&p.y>1&&p.x<video.videoWidth-1&&p.y<video.videoHeight-1;
-+  }))return null;
-+  const w=Math.max(16,Math.round((a.r-a.x)*s.paper.width)),h=Math.max(12,Math.round(a.h*s.paper.width));
-+  const img=surface(w,h),g=img.getContext("2d",{willReadFrequently:true});
-+  const m=s.pose.inverse();
-+  g.translate(-a.x*s.paper.width,-a.t*s.paper.width);g.scale(s.paper.width/280,s.paper.width/280);
-+  g.transform(m.a,m.b,m.c,m.d,m.e,m.f);g.drawImage(video,0,0);
-+  const local=pixelsOf(img);
-+  const focus=strokeFocus(local.gray,w,0,0,w,h);
-+  if(focus<=a.bestDetail*1.07)return null;
-+  const ref=surface(w,h);
-+  ref.getContext("2d",{willReadFrequently:true}).drawImage(s.paper,a.x*s.paper.width,a.t*s.paper.width,w,h,0,0,w,h);
-+  const before=pixelsOf(ref);
-+  if(focus<strokeFocus(before.gray,w,0,0,w,h)*1.06)return null;
-+  let n=0,x=0,y=0,xx=0,yy=0,xy=0;
-+  for(let i=0;i<local.gray.length;i+=3){
-+   const u=local.gray[i],v=before.gray[i];
-+   x+=u;y+=v;xx+=u*u;yy+=v*v;xy+=u*v;n++;
-+  }
-+  const den=Math.sqrt(Math.max(0,(xx-x*x/n)*(yy-y*y/n)));
-+  if(!den||(xy-x*y/n)/den<.75)return null;
-+  a.bestDetail=focus;
-+  return img;
-+ }
 + // Sharpen weak words only on the OCR copy. Keep neighbouring text for context.
 + function sharpenWords(canvas,line){
 +  const g=canvas.getContext("2d"),w=canvas.width,h=canvas.height;
@@ -2377,16 +2510,14 @@ index ec45152..fd8b93d 100644
 + function atlasRead(s){
 +  if(inspecting||s.pendingUntil>performance.now()||atlasBusy)return;
 +  if(s.layoutRevision!==s.revision&&performance.now()>=(s.nextLayout||0)){
-+   refreshBlocks(s);s.nextLayout=performance.now()+370;s.layouts=(s.layouts||0)+1;paintPage(s,true);
++   updateGrid(s);refreshBlocks(s);s.nextLayout=performance.now()+370;s.layouts=(s.layouts||0)+1;paintPage(s,true);
 +  }
-+  let a=focusBlocks(s);
-+  const fresh=s.focus?.tries>=2&&!(s.focus.checkUntil>performance.now())?freshBlock(s,s.focus):null;
-+  if(fresh){a=s.focus;a.tries=0}
++  const a=focusBlocks(s);
 +  if(!a)return;
 +  const width=Math.max(16,Math.round((a.r-a.x)*s.paper.width)),height=Math.max(12,Math.round(a.h*s.paper.width));
-+  const img=fresh||surface(width,height);
-+  if(!fresh)img.getContext("2d").drawImage(s.flat||s.paper,Math.round(a.x*s.paper.width),Math.round(a.t*s.paper.width),width,height,0,0,width,height);
-+  if(!fresh)balance(s,img,Math.round(a.x*s.paper.width),Math.round(a.t*s.paper.width));
++  const img=surface(width,height);
++  img.getContext("2d").drawImage(s.flat||s.paper,Math.round(a.x*s.paper.width),Math.round(a.t*s.paper.width),width,height,0,0,width,height);
++  balance(s,img,Math.round(a.x*s.paper.width),Math.round(a.t*s.paper.width));
 +  const tile={block:a,type:a.type,multi:a.rows.length>1,tries:0,img,w:width,pixelHeight:height,left:a.x*256,
 +   top:a.t*256,span:(a.r-a.x)*256,height:a.h*256,time:performance.now()};
 +  if(a.tries===1&&a.retryLine&&!a.changed){
@@ -2451,6 +2582,7 @@ index ec45152..fd8b93d 100644
 +  }
 +  s.before=!s.lost&&dt>15&&dt<220?s.pose:null;s.interval=dt;s.lastFit=now;
 +  s.lost=false;s.pose=fit.pose;s.zoom=fit.scale;
++  if(fit.gaps)s.gapChecks=(s.gapChecks||0)+1;
 +  el("atlas-finish").dataset.recovered=String(s.recovered);
 +  improveAtlas(s,fit.points);
 +  const view=resetLayer(marks,video);
@@ -2489,6 +2621,12 @@ index ec45152..fd8b93d 100644
 +    labels.push({x,y,label,color,active});
 +   }
 +   g.font="bold 11px sans-serif";
++   if(s.guide){
++    const a=s.guide;
++    g.strokeStyle="#ffb654";g.lineWidth=3;g.beginPath();
++    for(const [x,y] of [[a.l,a.t],[a.r,a.t],[a.r,a.b],[a.l,a.b]])g.lineTo(...at(x*630,y*630));
++    g.closePath();g.stroke();
++   }
 +   const placed=[];
 +   for(const l of labels.sort((a,b)=>Number(b.active)-Number(a.active))){
 +    const width=Math.ceil(g.measureText(l.label).width)+10;
@@ -2499,18 +2637,18 @@ index ec45152..fd8b93d 100644
 +    g.fillStyle=l.color;g.fillText(l.label,x+5,y+12);
 +   }
 +  }
-+  if(now>=s.nextGrid&&s.gridRevision!==s.revision){
-+   updateGrid(s);s.layoutRevision=-1;s.nextGrid=now+650;s.gridRevision=s.revision;
-+  }
++
 +  const n=s.quality.filter(q=>q>1.15).length;
 +  el("angle").textContent=s.paper.width+" × "+s.height+" px · "+s.zoom.toFixed(1).replace(".",",")+"× · "+Math.round(n*100/252)+" % verfeinert · "+s.updates+" Kachelupdates · "+(s.layouts||0)+"× Blöcke geprüft";
-+  motion((s.fold?"Knick korrigiert · ":"")+s.rules.length+" Linien · "+s.cells.length+" Rechtecke · "+fit.points.length+" Bezugspunkte");
++  motion((s.fold?"Knick korrigiert · ":"")+s.rules.length+" Linien · "+s.cells.length+" Rechtecke · "+fit.points.length+" Bezugspunkte"+(fit.gaps?" · Freiräume geprüft":""));
 +  el("atlas-finish").dataset.details=String(n);
 +  el("atlas-finish").dataset.cells=String(s.cells.length);
 +  message(s.zoom<1.15?"Übersicht gesichert · langsam näher kommen":"Langsam in alle Richtungen bewegen · Bereiche überlappen lassen","ok",100*n/252);
 +  atlasRead(s);
 +  const a=s.focus;
-+  if(a&&a.tries>=2){
++  if(s.guide){
++   message("Orange · "+guideMessage(s),"ok",100*n/252);s.guideFrames=(s.guideFrames||0)+1;
++  }else if(a&&a.tries>=2){
 +   const x=(a.x+a.r)/2,y=a.y*210/297;
 +   const where=(y<.34?"oben":y>.66?"unten":"mittig")+(x<.34?" links":x>.66?" rechts":"");
 +   message("Block "+a.id+" · "+where+" · "+(a.visualCheck?"Jev · Text prüfen":a.conflict?"Zahlen prüfen":"näher und ruhig zeigen"),"bad");
@@ -2603,6 +2741,116 @@ index ec45152..fd8b93d 100644
 +   holdUntil=Infinity;void finishStrip(id,s,finish).catch(()=>{if(id===epoch){holdUntil=0;message("OCR fehlgeschlagen · bitte erneut scannen","bad")}});return;
 +  }
 + }
++ // The final layout has no temporal memory. Grid, line proposals and
++ // individual OCR crops are all derived from one immutable corrected page.
++ // Sample long ridges on a second scale directly from the corrected
++ // full-resolution source. Small gaps at crossings need not break a ruling.
++ function detailRules(image){
++  const c=surface(1260,1782);
++  c.getContext("2d",{willReadFrequently:true}).drawImage(image,0,0,c.width,c.height);
++  const a=pageGray(c),out=[];
++  for(const vertical of [false,true]){
++   const rows=vertical?1260:1782,cols=vertical?1782:1260;
++   const across=vertical?1:1260,along=vertical?1260:1;
++   for(let j=8;j<rows-8;j++){
++    let first=-1,last=0,hits=0;
++    for(let i=2;i<cols;i++){
++     const k=j*across+i*along;
++     const center=Math.min(a[k-across],a[k],a[k+across]);
++     if(i<cols-1&&Math.min(a[k-7*across],a[k+7*across])-center>42){
++      if(first<0)first=i;
++      hits++;last=i;
++     }else if(first>=0&&(i-last>10||i===cols-1)){
++      if(last-first>=56&&hits>=.84*(last-first)){
++       out.push((vertical?[j,first,j,last]:[first,j,last,j]).map(v=>v/2));
++      }
++      first=-1;hits=0;
++     }
++    }
++   }
++  }
++  return out;
++ }
++ function finalLayout(image,boxes){
++  const preview=surface(840,1188);
++  preview.getContext("2d",{willReadFrequently:true}).drawImage(image,0,0,840,1188);
++  const sheet={paper:image,height:image.height,preview};
++  const grid=formGrid([...rules(sheet),...thinLines(sheet),...detailRules(image)]);
++  sheet.cells=grid.cells;sheet.rules=grid.lines;
++  const pixels=pageZones(sheet),zones=[];
++  const inCell=(x,y)=>grid.cells.some(([l,t,r,b])=>x>=l&&x<=r&&y>=t&&y<=b);
++  for(const [x,t,r,b,score,text] of boxes){
++   if(!text.trim()||r<=x||b<=t)continue;
++   const z={x:x*840,t:t*1188,r:r*840-1,b:b*1188-1};
++   // A whole-page OCR line can cross a table divider. Read each cell instead.
++   if(grid.cells.some(([l,u,h,k])=>Math.min(h,r*630)>Math.max(l,x*630)&&
++      Math.min(k,b*891)>Math.max(u,t*891)))continue;
++   zones.push(z);
++  }
++  for(const z of pixels){
++   const cell=inCell((z.x+z.r)*.375,(z.t+z.b)*.375);
++   if(!cell&&zones.some(a=>Math.min(a.b,z.b)-Math.max(a.t,z.t)>.35*Math.min(a.b-a.t,z.b-z.t)&&
++     Math.min(a.r,z.r)-Math.max(a.x,z.x)>.35*Math.min(a.r-a.x,z.r-z.x)))continue;
++   if(cell||z.r-z.x>=12)zones.push(z);
++  }
++  const blocks=textLayout(zones,grid.cells,840);
++  for(const [l,t,r,b] of grid.cells){
++   if(r-l<14||b-t<9)continue;
++   const field={x:(l+2)/630,t:(t+2)/630,r:(r-2)/630,b:(b-2)/630};
++   if(!blocks.some(a=>a.type==="Formularfeld"&&blockOverlap(a,field)>.8))
++    blocks.push({...field,type:"Formularfeld",rows:[field]});
++  }
++  blocks.sort((a,b)=>a.t-b.t||a.x-b.x);
++  return {...sheet,atlas:true,final:true,lines:[],improved:0,tiles:blocks.map((a,i)=>({
++   ...a,id:i+1,h:a.b-a.t,y:(a.b+a.t)/2,score:null,readings:[],results:[],checked:false
++  }))};
++ }
++ async function readFinalBlocks(id,s,image,data,w,small){
++  const result=finalLayout(image,projected(data,small.width,small.height));
++  const live=()=>id===epoch&&s===sweep&&atlasBusy&&visible();
++  const total=result.tiles.length;el("map").hidden=true;
++  const fullLines=formRows(projected(data,small.width,small.height));
++  el("angle").textContent="Abschluss · "+image.width+" × "+image.height+" px";
++  motion(total+" Blöcke · "+result.cells.length+" Tabellenfelder auf der letzten Seite");
++  const crop=surface(1,1);
++  for(const a of result.tiles){
++   if(!live())return null;
++   const pad=8,x=Math.max(0,Math.floor(a.x*image.width)),y=Math.max(0,Math.floor(a.t*image.width));
++   const width=Math.min(image.width-x,Math.ceil(a.r*image.width)-x);
++   const height=Math.min(image.height-y,Math.ceil(a.b*image.width)-y);
++   crop.width=width+2*pad;crop.height=height+2*pad;
++   const g=crop.getContext("2d");g.fillStyle="white";g.fillRect(0,0,crop.width,crop.height);
++   g.drawImage(image,x,y,width,height,pad,pad,width,height);
++   result.focus=a;
++   if(a.id===1||performance.now()-(result.progress||0)>200){
++    message("Block-OCR · "+a.id+" / "+total+" · "+a.type,"ok",100*(a.id-1)/total);
++    paintPage(result,true);result.progress=performance.now();
++   }
++   const job=await w.recognize(crop,{rotateAuto:false,tessedit_pageseg_mode:a.rows.length>1||a.type==="Formularfeld"?"6":"7"},{text:true,blocks:true});
++   if(!live())return null;
++   const X=u=>(x+u*crop.width-pad)/image.width,Y=v=>(y+v*crop.height-pad)/image.width;
++   const rows=projected(job.data,crop.width,crop.height).map(([l,t,r,b,score,text,words])=>
++    [X(l),Y(t),X(r),Y(b),score,text,words.map(([u,v,str])=>[X(u),X(v),str])]);
++   a.checked=true;
++   if(rows.length){
++    acceptBlock(a,rows,0,1);
++    a.results=rows.map(([x,t,r,b,score,text,words])=>({x,r,y:(t+b)/2,h:b-t,score,text,words}));
++    a.incomplete=a.missing>0;
++    for(const row of a.results){
++     const full=locate(fullLines,row);
++     if(full&&digits(row.text)&&digits(full.text)&&digits(full.text)!==digits(row.text)){
++      a.conflict=true;row.conflict=true;
++     }
++    }
++    a.score=Math.min(...rows.map(z=>z[4]));
++    result.lines.push(...a.results);
++   }
++  }
++  if(!live())return null;
++  result.focus=null;result.lines.sort((a,b)=>a.y-b.y||a.x-b.x);
++  paintPage(result,true);
++  return result;
++ }
 + async function finishStrip(id,s,height){
 +  motion(s.atlas?"Detailkarte · Gesamtprüfung":"Unterkante erreicht · Gesamtprüfung");
 +  message(s.atlas?"A4-Karte wird gelesen …":"Unterkante erkannt · Text wird geprüft …","ok",96);
@@ -2617,16 +2865,25 @@ index ec45152..fd8b93d 100644
 +  small.width=Math.round(out.width*ratio);small.height=Math.round(height*ratio);
 +  small.getContext("2d").drawImage(out,0,0,small.width,small.height);
 +  if(!s.atlas)renderTiles(s,small);
-+  el("map").dataset.summary=JSON.stringify({recovered:s.recovered,width:s.paper.width,layouts:s.layouts,fold:!!s.fold,rawChanges:s.rawChanges,changes:s.changes,nearUpdates:s.nearUpdates,blockReads:s.blockReads,lineReads:s.lineReads,done:s.atlas?s.tiles.filter(a=>blockDone(a,Number(target.value))).length:undefined,tiles:s.tiles.length,checked:s.tiles.filter(t=>t.score!=null).length,readable:s.tiles.filter(t=>t.score>0).length,fused:s.fusions,patched:s.patches});
++  el("map").dataset.summary=JSON.stringify({vision:s.vision,recovered:s.recovered,gapChecks:s.gapChecks||0,guideFrames:s.guideFrames||0,width:s.paper.width,layouts:s.layouts,fold:!!s.fold,rawChanges:s.rawChanges,changes:s.changes,nearUpdates:s.nearUpdates,blockReads:s.blockReads,lineReads:s.lineReads,done:s.atlas?s.tiles.filter(a=>blockDone(a,Number(target.value))).length:undefined,tiles:s.tiles.length,checked:s.tiles.filter(t=>t.score!=null).length,readable:s.tiles.filter(t=>t.score>0).length,fused:s.fusions,patched:s.patches});
 +  if(!s.atlas)normalizeLight(small);
 +  const border=small.getContext("2d");border.fillStyle="white";border.fillRect(0,0,small.width,4);border.fillRect(0,small.height-6,small.width,6);
 +  const w=await getWorker();
 +  if(id!==epoch||!visible())return;
 +  const {data}=await w.recognize(small,{rotateAuto:false,...(s.atlas?{tessedit_pageseg_mode:"3"}:{})},{text:true,blocks:true});
 +  if(id!==epoch||!visible())return;
-+  const {text,boxes}=reconcile(s,data,small.width,small.height),confidence=Math.min(100,Number(data.confidence)||0);
++  let finished=null;
++  if(s.atlas){
++   finished=await readFinalBlocks(id,s,out,data,w,small);
++   if(!finished)return;
++   const summary=JSON.parse(el("map").dataset.summary);
++   el("map").dataset.summary=JSON.stringify({...summary,finalBlocks:finished.tiles.length,
++    finalChecked:finished.tiles.filter(a=>a.checked).length,finalText:finished.tiles.filter(a=>a.results.length).length,
++    finalGoal:finished.tiles.filter(a=>blockDone(a,Number(target.value))).length,finalCells:finished.cells.length});
++  }
++  const {text,boxes}=reconcile(finished||s,data,small.width,small.height),confidence=Math.min(100,Number(data.confidence)||0);
 +  holdUntil=performance.now()+2400;
-+  const weak=confidence<Number(target.value);
++  const weak=confidence<Number(target.value)||!!finished?.tiles.some(a=>!blockDone(a,Number(target.value)));
 +  if(!s.atlas&&text.split(/\s+/).length<3){
 +   message("OCR "+Math.round(confidence)+" % · langsamer neu scannen","bad");
 +   note.textContent="Nicht übernommen. Bitte wieder mit der Oberkante beginnen.";return;
@@ -2642,14 +2899,15 @@ index ec45152..fd8b93d 100644
 +   original_sha256:[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("")});
 +  const page={file,ocr,boxes,signature:new Float32Array(1280),samples:s.steps+1,strip:true,weak,improved:s.improved};
 +  if(s.atlas){
-+   page.atlas={cells:s.cells,rules:s.rules,blocks:s.tiles.map(({id,x,t,r,b,h,score,conflict,visualCheck,type,rows})=>({id,x,t,r,b,h,score,conflict,visualCheck,type,rows}))};page.strip=false;
++   page.strip=false;s.finalImage=out;
++   page.atlas={cells:finished.cells,rules:finished.rules,blocks:finished.tiles,lines:finished.lines};
 +   if(!text.trim()){seriesOcr.delete(file);page.ocr=null}
 +  }
 +  el("map").hidden=true;commit(page);
 +  if(s.atlas){
 +   if(stream)stop();
-+   const open=s.tiles.filter(a=>!blockDone(a,Number(target.value))).length;
-+   note.textContent="Detailkarte übernommen · "+open+" offene Blöcke aus der Live-OCR. Text und Formular prüfen. Noch nicht gesendet.";
++   const open=finished.tiles.filter(a=>!blockDone(a,Number(target.value))).length;
++   note.textContent=finished.tiles.length+" Blöcke einzeln geprüft · "+open+" offen. Text und Formular prüfen. Noch nicht gesendet.";
 +   return;
 +  }
 +  if(stream)paintPage(finalForm(page,out),true);
@@ -2838,7 +3096,7 @@ index ec45152..fd8b93d 100644
 +  const id=++epoch;requesting=true;replacing=index;review=false;holdUntil=0;previousTime=-1;render();
 +  message("Kamera wird geöffnet …");note.textContent=index>=0?"Seite "+(index+1)+" neu aufnehmen.":"Das Bild bleibt bis zur Bestätigung auf diesem Gerät.";
 +  try{
-+   if(atlasMode())note.textContent="Ganzes Blatt zeigen, dann langsam näher. Grün zeigt erreichte OCR-Ziele. Der dicke Rahmen zeigt den Fokus. Blau bedeutet offen. Oben zur Prüfung wechseln.";
++   if(atlasMode())note.textContent="Ganzes Blatt zeigen, dann langsam näher. Grün zeigt erreichte OCR-Ziele. Orange zeigt den nächsten Ausschnitt. Blau bedeutet offen. Oben zur Prüfung wechseln.";
 +   if(stripMode())note.textContent="Mit der Oberkante beginnen. Beide Seitenränder im Bild halten.";
 +   const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:el("facing").value},width:{ideal:2560},height:{ideal:1920}},audio:false});
 +   if(id!==epoch||!visible()){next.getTracks().forEach(t=>t.stop());if(id===epoch)stop();return}
@@ -2858,6 +3116,8 @@ index ec45152..fd8b93d 100644
 +  el("atlas-finish").disabled=true;target.disabled=true;el("strip-reset").hidden=true;
 +  if(movie?.atlas&&!movie.ending)recState.textContent="Kamerabild angehalten · OCR läuft";
 +  try{
++   while(inspecting&&id===epoch)await new Promise(resolve=>setTimeout(resolve,20));
++   if(id!==epoch||s!==sweep)return;
 +   updateGrid(s);await finishStrip(id,s,s.height);
 +  }catch{if(id===epoch)note.textContent="Lesen fehlgeschlagen · Detailkarte bleibt erhalten."}
 +  finally{if(id===epoch){atlasBusy=false;target.disabled=false;el("atlas-finish").disabled=false;el("strip-reset").hidden=false}}
@@ -2940,13 +3200,13 @@ index ec45152..fd8b93d 100644
 + return {stop,get drafts(){return !!(movie||clipURL||pages.length||stream||requesting||saving)}};
 +};
 diff --git a/frontend/second-brain/index.html b/frontend/second-brain/index.html
-index 8dd7755..8e2df9c 100644
+index 8dd7755..19e866c 100644
 --- a/frontend/second-brain/index.html
 +++ b/frontend/second-brain/index.html
 @@ -1,5 +1,38 @@
  <!DOCTYPE html>
 -<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><main hidden><section id="scanner-panel"><div id="docBar"><button class="main" id="open">Eigene Datei öffnen</button><input accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" hidden="" id="capture" multiple="" type="file"/><span id="docHint">Privat · Original unverändert</span><span id="currentDoc">Noch kein Dokument</span><button id="storage-shortcut">Ans Second Brain</button><button class="" id="camera-start">Kamera starten</button><button class="" disabled="" id="camera-stop">Kamera stoppen</button><button class="" disabled="" id="camera-switch">Front / Rückseite</button><button class="main" disabled="" id="camera-snapshot">● Foto aufnehmen</button><button class="" disabled="" id="camera-retake">Letztes Foto neu aufnehmen</button><button hidden="" id="add-page">Ausgewählte Seite(n) hinzufügen</button><small id="camera-resolution">Originalauflösung nach Kamerastart sichtbar</small></div><div id="camera-status" role="status">Bereit. Die Kamera bleibt aus, bis du sie startest.</div><div id="work">
-+<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css?v=33" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><section id="series" hidden aria-label="Live-Scan">
++<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css?v=34" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><section id="series" hidden aria-label="Live-Scan">
 + <div class="batch-head"><strong id="batch-count">0 Seiten</strong><select id="batch-mode" aria-label="Dokumentaufteilung"><option value="all">Ein mehrseitiges Dokument</option><option value="each">Ein Dokument pro Blatt</option></select></div>
 + <div id="batch-quality"><select aria-label="Erkennung" id="batch-engine"><option selected value="strip">Durchziehen ↑</option><option value="atlas">Übersicht &amp; Details</option><option value="multi">Mehrfachaufnahme</option><option value="fast">Schnell · Einzelbild</option></select><select id="batch-pixels" aria-label="Virtuelle A4-Auflösung" hidden><option value="2100">254 dpi · 2.100 × 2.970</option><option value="2520" selected>305 dpi · 2.520 × 3.564</option><option value="4200">508 dpi · 4.200 × 5.940 · hoher Speicherbedarf</option></select><select id="batch-target" aria-label="Ziel für OCR-Konfidenz"><option value="85">Ziel 85 %</option><option value="90">Ziel 90 %</option><option value="95">Ziel 95 %</option><option value="75">Ziel 75 %</option></select></div>
 + <div class="batch-actions"><select id="batch-facing" aria-label="Kamera"><option value="environment">Rückkamera</option><option value="user">Frontkamera / Webcam</option></select></div>
@@ -2960,7 +3220,7 @@ index 8dd7755..8e2df9c 100644
 + </div>
 + <div class="batch-actions"><button class="main" id="batch-start">Live-Scan starten</button><button id="batch-atlas-record" hidden>Mit Testvideo starten</button><button id="batch-stop" hidden>Serie beenden &amp; prüfen</button><button class="main" hidden id="batch-atlas-finish">Seite übernehmen</button><button id="batch-strip-reset" hidden>Blatt neu beginnen</button><button id="batch-review" hidden>Prüfen</button></div>
 + <small id="batch-resolution" hidden></small>
-+ <section hidden id="batch-build" aria-label="A4 Live-Aufbau"><div><div class="paper-tools"><strong id="batch-sheet-name">A4 Live · v33</strong><button id="batch-original" type="button" aria-pressed="false">Original</button><button type="button" id="batch-overlay" aria-pressed="true" hidden>Rahmen</button><button id="batch-zoom" type="button" aria-label="Formular vergrößern">⤢</button></div><canvas id="batch-strip-progress" width="1260" height="1782" aria-label="DIN A4 mit positionsgetreuem OCR-Text"></canvas></div><div class="diagnostics"><div id="batch-angle">Neigung · —</div><strong id="batch-motion">Oberkante zeigen</strong><div id="batch-stats"></div><div id="batch-map" hidden><div id="batch-bands" aria-label="Blatt von oben nach unten"></div><small id="batch-map-hint"></small><div id="batch-zone-status"></div><div hidden id="batch-block-list" aria-label="Offene OCR-Blöcke"></div></div><details hidden id="batch-sentences"><summary>Absätze &amp; Sätze</summary><div id="batch-reading"></div></details><div class="paper-tools"><strong>Zeilenanalyse</strong><button id="batch-filter" type="button" aria-pressed="false">Nur prüfen</button></div><div id="batch-lines" aria-label="Bisher erkannter Text"></div></div></section>
++ <section hidden id="batch-build" aria-label="A4 Live-Aufbau"><div><div class="paper-tools"><strong id="batch-sheet-name">A4 Live · v34</strong><button id="batch-original" type="button" aria-pressed="false">Original</button><button type="button" id="batch-overlay" aria-pressed="true" hidden>Rahmen</button><button id="batch-zoom" type="button" aria-label="Formular vergrößern">⤢</button></div><canvas id="batch-strip-progress" width="1260" height="1782" aria-label="DIN A4 mit positionsgetreuem OCR-Text"></canvas></div><div class="diagnostics"><div id="batch-angle">Neigung · —</div><strong id="batch-motion">Oberkante zeigen</strong><div id="batch-stats"></div><div id="batch-map" hidden><div id="batch-bands" aria-label="Blatt von oben nach unten"></div><small id="batch-map-hint"></small><div id="batch-zone-status"></div><div hidden id="batch-block-list" aria-label="Offene OCR-Blöcke"></div></div><section id="batch-block-review" hidden><strong id="batch-block-count"></strong><small>Pro Block zählt die schwächste gelesene Zeile. Wähle einen Rahmen oder einen Eintrag.</small><div id="batch-block-results"></div></section><details hidden id="batch-sentences"><summary>Absätze &amp; Sätze</summary><div id="batch-reading"></div></details><div class="paper-tools"><strong>Zeilenanalyse</strong><button id="batch-filter" type="button" aria-pressed="false">Nur prüfen</button></div><div id="batch-lines" aria-label="Bisher erkannter Text"></div></div></section>
 + <section id="batch-clip"><label><input id="batch-clean" type="checkbox" checked> Testvideo ohne Markierungen im Kamerabild</label> <button type="button" id="batch-record" disabled>Testvideo aufnehmen</button> <span id="batch-rec-state" role="status">Nach Kamerastart · lokal, ohne Ton · max. 90 s</span><small>Kamera, A4-Aufbau und erkannter Text. Kein automatischer Upload.</small><div hidden id="batch-export"><video id="batch-film" controls playsinline></video><a id="batch-webm">Video speichern</a> <a id="batch-vtt">Untertitel speichern</a> <button type="button" id="batch-discard">Clip verwerfen</button><small>Zum Auswerten die gespeicherte WebM-Datei hier im Chat anhängen.</small></div></section>
 + <div id="batch-strategy"><label>Jev <select id="batch-jev-mode" autocomplete="off"><option value="metrics">Nur Messwerte</option><option value="image">Bild</option><option value="image-ocr">Bild + OCR</option></select></label>
 + <small id="batch-disclosure"></small>
@@ -2989,7 +3249,7 @@ index 8dd7755..8e2df9c 100644
  <div class="row" id="exportRow"><button id="copy">Kopieren</button><button class="main" id="save">Ans Second Brain</button></div>
 -</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js"></script><script src="geometry.js"></script><script defer="" src="relay-client.js"></script><script defer="" src="app.js"></script></body></html>
 \ No newline at end of file
-+</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js?v=33"></script><script src="geometry.js"></script><script defer="" src="relay-client.js?v=33"></script><script defer="" src="app.js?v=33"></script></body></html>
++</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js?v=34"></script><script src="geometry.js"></script><script defer="" src="relay-client.js?v=34"></script><script defer="" src="app.js?v=34"></script></body></html>
 \ No newline at end of file
 diff --git a/frontend/second-brain/relay-client.js b/frontend/second-brain/relay-client.js
 index f76af6c..5e82fde 100644
@@ -3022,18 +3282,18 @@ index f76af6c..5e82fde 100644
        throw new Error("Framework-Antwort noch nicht bestätigt. Scan bleibt auf diesem Gerät gespeichert.");
      }finally{busy=false;pending=null}
 diff --git a/frontend/second-brain/release.json b/frontend/second-brain/release.json
-index 7e60a8d..004af1c 100644
+index 7e60a8d..ae505b0 100644
 --- a/frontend/second-brain/release.json
 +++ b/frontend/second-brain/release.json
 @@ -1 +1 @@
 -{"version": 12, "label": "Meet-Beleglabor"}
 \ No newline at end of file
-+{"version":33,"label":"A4 · Stabile Absätze und Satzansicht"}
++{"version":34,"label":"A4 · Block-OCR auf der fertigen Seite"}
 diff --git a/frontend/second-brain/style.css b/frontend/second-brain/style.css
-index 8964cd7..7fcaddc 100644
+index 8964cd7..1035fa5 100644
 --- a/frontend/second-brain/style.css
 +++ b/frontend/second-brain/style.css
-@@ -191,3 +191,135 @@ html{color-scheme:dark}body{font:16px/1.45 system-ui,sans-serif}main{max-width:1
+@@ -191,3 +191,141 @@ html{color-scheme:dark}body{font:16px/1.45 system-ui,sans-serif}main{max-width:1
  #readout .overlay-region-button.confidence-high{border-color:#00865f}#readout .overlay-region-button.confidence-medium{border-color:#b77700}#readout .overlay-region-button.confidence-low{border-color:#c73327}#readout .overlay-region-button.confidence-high strong{color:#75edcd}#readout .overlay-region-button.confidence-medium strong{color:#ffce85}#readout .overlay-region-button.confidence-low strong{color:#ff8b87}#readout .overlay-region-button.confidence-none{border-color:#8296a8}#geometry-legend small{display:block;color:var(--muted);font-size:.76rem}#camera-resolution,#camera-status{font-size:.75rem;color:var(--muted);margin:0}#page-remove{font-size:12px}#page .overlay-surface{max-width:none}#page .overlay-original.scan-preview{max-height:none;object-fit:initial}
 
  .private-preview img{max-width:100%;height:auto;display:block;margin:.5rem auto}#private-detail{margin-top:1rem}#document-filter{flex:1;min-width:9rem}#documents-panel .quote{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -3169,14 +3429,20 @@ index 8964cd7..7fcaddc 100644
 +#series #batch-pixels{flex:1 1 14rem;max-width:100%}
 +#series #batch-target{flex:0 1 auto}
 +@media(max-width:620px){#series #batch-pixels{order:3;flex-basis:100%}}
++#batch-block-review{margin:.65rem 0;font-size:.81rem}
++#batch-block-review small{display:block;color:#abc3cd;margin:.25rem 0 .45rem}
++#batch-block-results{display:grid;gap:5px;max-height:300px;overflow:auto;scrollbar-width:thin}
++#batch-block-results button{display:grid;grid-template-columns:1fr auto;gap:4px;padding:.55rem .65rem;background:#112f3e;color:#edfafc;border:1px solid #375666;text-align:left;white-space:normal}
++#batch-block-results button[aria-pressed=true]{border-color:#72e8c2;background:#164a49}
++#batch-block-results span{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400;line-height:1.4}
 diff --git a/frontend/second-brain/sw.js b/frontend/second-brain/sw.js
-index d4a66d5..fe89c1a 100644
+index d4a66d5..6ceea6e 100644
 --- a/frontend/second-brain/sw.js
 +++ b/frontend/second-brain/sw.js
 @@ -1 +1,22 @@
 -const C="sb-meet-static-v12";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 \ No newline at end of file
-+const C="sb-meet-static-v33";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js?v=33","relay-client.js?v=33","style.css?v=33","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js?v=33","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
++const C="sb-meet-static-v34";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js?v=34","relay-client.js?v=34","style.css?v=34","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js?v=34","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 +// One-use local downloads. No storage or fetch to a server.
 +const downloads=new Map();
 +self.addEventListener("message",e=>{
@@ -3831,10 +4097,10 @@ index f8520f8..779569b 100644
        catch (error) { this.release(pc, sender); throw error; }
 diff --git a/test/atlas-motion.test.js b/test/atlas-motion.test.js
 new file mode 100644
-index 0000000..ec1b85d
+index 0000000..14dcb42
 --- /dev/null
 +++ b/test/atlas-motion.test.js
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,159 @@
 +import {firefox} from "playwright";
 +import {readFileSync} from "node:fs";
 +import test from "node:test";
@@ -3914,12 +4180,92 @@ index 0000000..ec1b85d
 + assert.ok(result.pending&&result.fold&&result.unchanged&&result.stable);
 + assert.ok(result.shadow<10&&result.straight<4);
 +});
++
++test("Final block OCR reads the frozen corrected pixels once per region and retains empty fields",async t=>{
++ const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
++ const page=await browser.newPage();
++ const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
++ const code=lib+part(" function projected("," function tint(")+part(" function rules("," function drawForm(")+
++  part(" function findZones("," function pixelsOf(")+part(" function formGrid("," function detectCrease(")+
++  part(" function textLayout("," function settleRows(")+part(" function pageZones("," function refreshBlocks(")+
++  part(" function blockDone("," function focusBlocks(")+part(" function detailRules("," async function finishStrip(")+part(" function formRows("," function rules(")+part(" function locate("," function accumulate(");
++ const report=await page.evaluate(async code=>{
++  const stale={tiles:[{id:999,score:99}],lines:[{text:"old"}]};
++  const api=new Function("sweep","const epoch=7,atlasBusy=true,visible=()=>true,el=()=>({}),message=()=>{},motion=()=>{},paintPage=()=>{},digits=()=>'';"+code+";return {surface,readFinalBlocks}")(stale);
++  const c=api.surface(2520,3564),g=c.getContext("2d");
++  g.fillStyle="white";g.fillRect(0,0,c.width,c.height);g.lineWidth=7;
++  g.strokeRect(280,300,1600,200);g.beginPath();g.moveTo(1000,300);g.lineTo(1000,500);g.stroke();
++  g.font="56px sans-serif";g.fillStyle="black";g.fillText("ABC",355,440);
++  let calls=0;
++  const w={recognize:async img=>{
++   calls++;
++   const ctx=img.getContext("2d"),p=ctx.getImageData(0,0,img.width,img.height).data;
++   let ink=false;
++   for(let y=40;y<img.height-40;y++)for(let x=40;x<img.width-40;x++)if(p[(y*img.width+x)*4]<50)ink=true;
++   const lines=ink?[{bbox:{x0:70,y0:88,x1:190,y1:145},confidence:82,text:"ABC",words:[]}]:[];
++   return {data:{blocks:[{paragraphs:[{lines}]}]}};
++  }};
++  const result=await api.readFinalBlocks(7,stale,c,{},w,c);
++  return {calls,scores:result.tiles.map(b=>b.score),text:result.lines.map(l=>l.text),cells:result.cells.length};
++ },code);
++ assert.deepEqual(report,{calls:2,scores:[82,null],text:["ABC"],cells:2});
++});
++
++test("Negative space distinguishes shifted columns, rejects blank-only and excludes off-camera padding",()=>{
++ const {paperPattern,gapEvidence}=new Function(lib+";return {paperPattern,gapEvidence}")();
++ const gray=new Uint8Array(280*396).fill(210);
++ for(let y=0;y<396;y++)for(let x=0;x<280;x++)if(x%64<32&&x%3===0)gray[y*280+x]=32;
++ const pattern=paperPattern(gray),I={a:1,b:0,c:0,d:1,e:0,f:0};
++ const match=gapEvidence(pattern,pattern,I,I,280,396);
++ assert.equal(match.score,1);
++ const shifted=gapEvidence(pattern,pattern,{...I,e:24},I,280,396);
++ assert.ok(shifted.score<.45);
++ assert.equal(gapEvidence(pattern,paperPattern(new Uint8Array(280*396).fill(200)),I,I,280,396),null);
++ assert.equal(gapEvidence(pattern,pattern,I,I,31,396),null);
++});
++
++test("Jev receives the local OCR canvas from the corrected atlas crop, without camera or overlays",async t=>{
++ const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
++ const page=await browser.newPage();
++ const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
++ const code=part(" function surface("," function warpPage(")+part(" function atlasRead("," function atlasTick(")+
++  part(" async function inspectFrame("," function stripGuide(")+part(" function projected("," function tint(")+
++  part(" function normalizeLight("," function straighten(")+part(" function balance("," function checkFold(")+
++  part(" const jev=el"," const band=document");
++ const report=await page.evaluate(async code=>{
++  const run=new Function(code+`
++   function el(id){return state[id]??={}}
++   function focusBlocks(s){return s.tiles[0]}
++   const target={value:85},stream=true,epoch=1,atlasBusy=false,visible=()=>true,expiry=0;
++   let inspecting=false,last=null,partial=null;
++   const video={videoWidth:1200,videoHeight:800},cue=()=>{},acceptBlock=()=>{},accumulate=()=>{};
++   var sweep={paper:surface(320,450),flat:surface(320,450),revision:1,layoutRevision:1,blockReads:0,
++    tiles:[{x:.25,r:.75,t:.5,h:.2,rows:[{}],id:5,tries:0}]};
++   const g=sweep.flat.getContext("2d");g.fillStyle="white";g.fillRect(0,0,320,450);
++   g.fillStyle="black";g.fillRect(100,185,20,10);
++   let seen;
++   const getWorker=async()=>({recognize:async c=>{
++    seen=c.toDataURL("image/jpeg",.9).split(",")[1];
++    return {data:{confidence:76,blocks:[{paragraphs:[{lines:[{text:"Test 42",confidence:76,bbox:{x0:20,x1:40,y0:25,y1:35}}]}]}]}};
++   }});
++   return new Promise(resolve=>{
++    sendStrategy=async p=>{resolve({same:p.image===seen,rows:p.rows,mode:p.mode});return {preset:"normal"}};
++    jevMode.value="image-ocr";jevMode.onchange();jev.checked=true;jev.onchange();
++    atlasRead(sweep);
++    setTimeout(()=>resolve(null),1000);
++   });
++  `);
++  window.state={};window.sendStrategy=null;
++  return run();
++ },code);
++ assert.deepEqual(report,{same:true,rows:["Test 42"],mode:"image-ocr"});
++});
 diff --git a/test/atlas-replay.js b/test/atlas-replay.js
 new file mode 100644
-index 0000000..b5b19da
+index 0000000..3e9be8a
 --- /dev/null
 +++ b/test/atlas-replay.js
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,151 @@
 +import assert from "node:assert/strict";
 +import fs from "node:fs/promises";
 +export async function atlasTest(frame,live,errors,page){
@@ -3979,6 +4325,11 @@ index 0000000..b5b19da
 +  assert.match(await frame.locator("#batch-disclosure").textContent(),/8 zugehörige/);
 +  await mode.selectOption("metrics");
 + }
++ if(process.env.ANANTA_ATLAS_JEV_CROPS==="1"){
++  await frame.locator("#batch-jev-mode").selectOption("image-ocr");
++  await frame.locator("#batch-cap").selectOption("100");
++  await frame.locator("#batch-jev").check();
++ }
 + await frame.locator(fixture?"#batch-atlas-record":"#batch-start").click();
 + const finish=frame.locator("#batch-atlas-finish");
 + await finish.waitFor({timeout:fixture?15000:96000}).catch(async e=>{console.log(await state(),errors);throw e});
@@ -4016,7 +4367,24 @@ index 0000000..b5b19da
 +  console.log("Recovered",await state());
 + }
 + await finish.click();
-+ await frame.locator("#batch-count").filter({hasText:"1 Seite"}).waitFor({timeout:90000}).catch(async e=>{console.log(await state(),errors);throw e});
++ await frame.locator("#batch-count").filter({hasText:"1 Seite"}).waitFor({timeout:200000}).catch(async e=>{console.log(await state(),errors);throw e});
++ const summary=JSON.parse(await frame.locator("#batch-map").getAttribute("data-summary"));
++ if(process.env.ANANTA_ATLAS_JEV_CROPS==="1"){
++  console.log("Jev live",summary.vision);
++  assert.ok(summary.vision.replies>0,"No live Jev answer");
++ }else assert.equal(summary.vision?.attempts||0,0);
++ assert.ok(summary.finalBlocks>0);assert.equal(summary.finalBlocks,summary.finalChecked);
++ const reviews=frame.locator("#batch-block-results button");
++ await reviews.first().waitFor({timeout:5000});
++ assert.equal(await reviews.count(),summary.finalBlocks);
++ assert.equal(await reviews.filter({hasText:"Ausstehend"}).count(),0);
++ await reviews.last().click();assert.equal(await reviews.last().getAttribute("aria-pressed"),"true");
++ if(fixture){
++  assert.ok(summary.gapChecks>0);assert.ok(summary.guideFrames>0);
++  assert.ok(summary.finalCells>=2);
++  assert.ok(summary.finalText>=8);
++  assert.ok(await reviews.filter({hasText:"Formularfeld"}).count()>=2);
++ }
 + if(process.env.ANANTA_ATLAS_REFERENCE){
 +  const words=text=>text.toLowerCase().match(/\d+(?:\.\d+)+|[\p{L}\p{N}_]+(?:\([\p{L}\p{N}_]+\))?/gu)||[];
 +  const reference=words(await fs.readFile(process.env.ANANTA_ATLAS_REFERENCE,"utf8"));
@@ -4051,10 +4419,10 @@ index 0000000..b5b19da
 +}
 diff --git a/test/form-layout.test.js b/test/form-layout.test.js
 new file mode 100644
-index 0000000..e8a0d58
+index 0000000..d06ac3c
 --- /dev/null
 +++ b/test/form-layout.test.js
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,152 @@
 +import {readFileSync} from "node:fs";
 +import test from "node:test";
 +import assert from "node:assert/strict";
@@ -4190,6 +4558,23 @@ index 0000000..e8a0d58
 +  assert.ok(Math.hypot(b.x-.5,b.y-.5)<1e-6);
 + }
 +});
++
++const guidance=new Function(part(" function foldPoint("," function flatten(")+
++ part(" function blockDone("," function focusBlocks(")+"return {guideTarget,guideDirection}")();
++test("Detail guidance skips blank and complete areas, follows weak rows and respects a pin",()=>{
++ const a={x:.1,r:.39,t:.1,b:.15,id:1,score:90},b={x:.6,r:.8,t:.6,b:.65,id:2,score:40};
++ const s={tiles:[a,b],quality:new Float32Array(252).fill(1),lines:[],runs:[]};
++ assert.equal(guidance.guideTarget(s,85,0),null);
++ s.runs=[a,b];
++ s.guide=guidance.guideTarget(s,85,10);assert.equal(s.guide.id,2);
++ a.score=60;s.pinned=1;assert.equal(guidance.guideTarget(s,85,50).id,1);
++ s.pinned=null;a.score=b.score=99;
++ assert.equal(guidance.guideTarget(s,85,100),null);
++ const dir=(x,y,z=1)=>guidance.guideDirection({x,y},100,100,z,1);
++ assert.match(dir(90,45),/links/);assert.match(dir(5,55),/rechts/);
++ assert.match(dir(50,99),/oben/);assert.match(dir(50,0),/unten/);
++ assert.match(dir(51,48),/näher/);assert.match(dir(50,50,2),/ruhig/);
++});
 diff --git a/test/jev-budget.test.js b/test/jev-budget.test.js
 new file mode 100644
 index 0000000..365fdca
@@ -4293,10 +4678,10 @@ index 0000000..06bf832
 +            print(i,res.get("error"),res.get("model"),res.get("cost"),res.get("ocr_rows"),Counter(v[1] for v in res.get("votes",[])))
 diff --git a/test/replay-scanner.test.js b/test/replay-scanner.test.js
 new file mode 100644
-index 0000000..0ae349a
+index 0000000..b5b9db8
 --- /dev/null
 +++ b/test/replay-scanner.test.js
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,164 @@
 +import test from "node:test";
 +import assert from "node:assert/strict";
 +import crypto from "node:crypto";
@@ -4344,6 +4729,9 @@ index 0000000..0ae349a
 +  const c=await browser.newContext({viewport:{width:1366,height:768},serviceWorkers:process.env.ANANTA_ATLAS_TEST==="1"?"allow":"block"}),p=await c.newPage(),errors=[],leaks=[],external=[];
 +  p.on("pageerror",e=>errors.push(String(e)));
 +  p.on("request",r=>{if(!r.url().startsWith(origin)&&!r.url().startsWith("blob:"))external.push(new URL(r.url()).origin);if(r.url().includes("/api/second-brain/")&&r.postData()?.includes("Musterverein"))leaks.push("plaintext")});
++  const atlasCrops=process.env.ANANTA_ATLAS_JEV_CROPS==="1";
++  if(atlasCrops&&(process.env.ANANTA_ATLAS_TEST!=="1"||process.env.ANANTA_SCAN_REPLAY==="atlas-fixture"||
++   process.env.ANANTA_TEST_JEV==="1"||process.env.ANANTA_TEST_IMAGE_DECISIONS==="1"))throw Error("Select an explicitly authorized atlas recording and only the crop mode");
 +  const imageTest=process.env.ANANTA_TEST_IMAGE_DECISIONS==="1";
 +  if(process.env.ANANTA_ATLAS_TEST==="1"&&(imageTest||process.env.ANANTA_TEST_JEV==="1"))throw Error("Atlas replay is local only");
 +  if(imageTest&&process.env.ANANTA_TEST_JEV==="1")throw Error("Select just one benchmark mode");
@@ -4354,7 +4742,7 @@ index 0000000..0ae349a
 +  const openButton=p.getByRole("button",{name:"Dokumentenerkennung",exact:true});await openButton.waitFor();await p.locator("#sb-agent").waitFor();await p.locator(".check input").uncheck();await p.locator(".check input").check();
 +  await openButton.click();const frame=p.frameLocator('iframe[title="Meet Second-Brain-Beleglabor"]');
 +  await frame.locator("#secure").waitFor();await frame.locator("#camera-start").click();await frame.locator("#camera-snapshot").click();await frame.locator("#camera-retake").waitFor();await frame.locator("#camera-retake").click();await frame.locator("#camera-stop").click();
-+  if(process.env.ANANTA_TEST_JEV==="1"){
++  if(atlasCrops||process.env.ANANTA_TEST_JEV==="1"){
 +    await settingsTab.click();await p.getByRole("button",{name:"Framework koppeln"}).click();
 +    const code=p.getByLabel("Einmaliger Kopplungscode (10 Minuten)");await code.waitFor();
 +    bridge=spawn("python3",[path.join(letters,"meet_bridge/test_driver.py"),origin,String(port),vault],{stdio:["pipe","ignore","ignore"]});
@@ -4373,7 +4761,7 @@ index 0000000..0ae349a
 +    // Keep the user's recording on the test machine. Only the optional strategy relay is enabled. Never import.
 +    await c.route("**/*",route=>{
 +      const r=route.request(),u=new URL(r.url());
-+      if(u.protocol==="blob:"||u.origin===origin&&(r.method()==="GET"||process.env.ANANTA_TEST_JEV==="1"&&u.pathname.includes("/api/second-brain/")))return route.continue();
++      if(u.protocol==="blob:"||u.origin===origin&&(r.method()==="GET"||(atlasCrops||process.env.ANANTA_TEST_JEV==="1")&&u.pathname.includes("/api/second-brain/")))return route.continue();
 +      return route.abort();
 +    });
 +    if(process.env.ANANTA_ATLAS_TEST==="1")return (await import("./atlas-replay.js")).atlasTest(frame,live,errors,p);
