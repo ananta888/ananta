@@ -345,6 +345,7 @@ partial class Trio
                 menu.Items.Add(it);
             };
             add("Schnellchat", () => Quick(false));
+            add("Ananta Meet · Raum koppeln", OpenMeetPairing);
             add("Second Brain · RAG-Chat", () => ShowSecondBrain());
             add("Schnellanalyse", () => Quick(true));
             add("Großes Fenster", () => Open(0));
@@ -627,6 +628,7 @@ partial class Trio
             answer = Box(202, true);
             analysis.Children.Add(answer);
             var config = Tab("Konfiguration");
+            MeetPanel(config);
             MotionPanel(config);
             var brainOptions = new StackPanel();
             BrainPanel(brainOptions);

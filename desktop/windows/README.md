@@ -1,5 +1,17 @@
 # Ananta für Windows 11
 
+## Ananta Meet pro Schlange
+
+Oben die Schlange auswählen. **Konfiguration → Ananta Meet · Raum koppeln** öffnen oder im Kontextmenü **Ananta Meet · Raum koppeln** wählen. Der Startparameter `--meet` öffnet Anantas Raumwahl.
+
+1. **Bei Ananta Meet anmelden** und die Anmeldung im Browser bestätigen.
+2. Einen eigenen privaten Raum auswählen. Falls die Liste leer ist, in Meet einen privaten Raum anlegen und **Aktualisieren** wählen.
+3. **Ananta koppeln**, **Luna koppeln** oder **Infinity koppeln** wählen. Die Anzeige trennt die gespeicherte Zuordnung vom Online-Status der Framework-Bridge.
+
+Die Zuordnung betrifft das Second Brain des Meet-Raums. Sie startet keinen Audio- oder Videoanruf. **Zuordnung lösen** entfernt die Verknüpfung der ausgewählten Schlange. **Abmelden** beendet die lokale Anmeldung und erhält vorhandene Zuordnungen.
+
+Erfordert die separat installierte persönliche Meet-Bridge in Ubuntu unter `~/Projekte/Ananta/second-brain-pilot/letters/meet_bridge/ui_helper.py`. Der Desktop verwendet deren JSON-Schnittstelle über Standard-Ein- und -Ausgabe. Zugangsdaten und Bridge-Zustand bleiben außerhalb des Repositories.
+
 ## Bewegung und Live-Modell pro Schlange
 
 **Konfiguration → Bewegung** übernimmt den Modus sofort. Auch bei geöffneten Einstellungen kann die Figur folgen. Live-Bilder pausieren dabei. Unter **Live-Unterstützung** wählt jede Schlange unabhängig TypeSafe Jev oder ein lokales Modell (Qwen3-VL, Inkling 2 Mini, Qwen4, Nanbeige). Ein Start schließt die Einstellungen. Zum Wechsel die Live-Sitzung stoppen. Manuelle Bildentscheidungen, Bildchat und gemeinsame Erkundung haben eigene Einstellungen.

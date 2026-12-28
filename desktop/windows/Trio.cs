@@ -428,6 +428,46 @@ partial class Trio
         LoadRules();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using (var g = D.Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96.0;
+        if (args.Length > 0 && args[0] == "--test-meet-pairing-ui")
+        {
+            app.Dispatcher.BeginInvoke(new Action(async () =>
+            {
+                int code=0;
+                try
+                {
+                    for(int i=0;i<3;i++)
+                    {
+                        string snake=names[i],room="room-000000000000000001";
+                        bool signedIn=false,linked=false,opened=false;
+                        var view=new MeetPairingView(snake,request=>{
+                            var json=Json().Deserialize<Dictionary<string,object>>(Json().Serialize(request));string op=Convert.ToString(json["op"]);
+                            if(op=="login_start")return new Dictionary<string,object>{{"verificationUrl","https://keycloak.ananta.de/realms/ananta/device?user_code=synthetic"},{"interval",1}};
+                            if(op=="login_poll")signedIn=true;
+                            if(op=="unlink")linked=false;
+                            if(op=="connect")linked=Convert.ToString(json["role"])==snake&&Convert.ToString(json["roomId"])==room;
+                            var links=new Dictionary<string,string>();if(linked)links[snake]=room;
+                            return new Dictionary<string,object>{{"signedIn",signedIn},{"display","Synthetic owner"},{"rooms",new[]{new Dictionary<string,object>{{"roomId",room},{"title","Synthetic room"}}}},{"links",links},{"connections",new[]{new Dictionary<string,object>{{"roomId",room},{"state","online"}}}}};
+                        },url=>opened=ValidKeycloakVerification(url));
+                        var window=new Window{Title=snake+" Test Meet",Content=view.Root,ShowActivated=false,Width=480,Height=550};window.Show();
+                        for(int n=0;n<40&&!view.Login.IsEnabled;n++)await System.Threading.Tasks.Task.Delay(100);
+                        view.Login.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                        for(int n=0;n<60&&!view.Rooms.IsEnabled;n++)await System.Threading.Tasks.Task.Delay(100);
+                        if(!opened||!signedIn||view.Rooms.Items.Count!=1)code=2;
+                        view.Rooms.SelectedIndex=0;
+                        view.Connect.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                        for(int n=0;n<40&&!view.Unlink.IsEnabled;n++)await System.Threading.Tasks.Task.Delay(100);
+                        if(!linked||view.Connections.Children.Count!=1||!view.Unlink.IsEnabled)code=3;
+                        view.Unlink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        for(int n=0;n<40&&!view.Refresh.IsEnabled;n++)await System.Threading.Tasks.Task.Delay(100);
+                        if(linked||view.Unlink.IsEnabled||view.Connections.Children.Count!=0)code=4;
+                        window.Close();
+                    }
+                }
+                catch{code=10;}
+                closing=true;app.Shutdown(code);
+            }));
+            return app.Run();
+        }
         if (args.Length > 0 && args[0] == "--test-hub")
             return HubTest();
         if (args.Length > 0 && (args[0] == "--test-picture" || args[0] == "--test-live"))
@@ -553,7 +593,9 @@ partial class Trio
                     };
                 }
                 if (!smoke) StartLink();
-                if (args.Length > 0 && args[0] == "--settings")
+                if (args.Length > 0 && args[0] == "--meet")
+                    pets[1].OpenMeetPairing();
+                else if (args.Length > 0 && args[0] == "--settings")
                     pets[1].Open(2);
                 timer.Start();
                 using (var keep = KeepUbuntu())

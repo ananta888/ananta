@@ -140,6 +140,7 @@ partial class Trio
             RefreshNavigator();
             RefreshFooter();
             RefreshLinks();
+            RefreshMeet();
         }
 
         public static void CheckProfiles()
