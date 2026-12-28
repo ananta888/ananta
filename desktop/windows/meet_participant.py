@@ -70,9 +70,18 @@ def run(role):
 
     def current():
         session = ui_helper.session_info()
-        if not session or session["sub"] != cfg["owner"]:
+        if not session:
+            raise PermissionError("session_expired")
+        if session["sub"] != cfg["owner"]:
             raise PermissionError("owner")
-        found = active_room(ui_helper.owner_rooms(), role)
+        listing = ui_helper.owner_rooms()
+        if not listing.get("signedIn"):
+            raise ConnectionError("owner_check")
+        if listing.get("links", {}).get(role) == cfg["room"]:
+            states = {c["state"] for c in listing["connections"] if c["roomId"] == cfg["room"]}
+            if "online" not in states and states.intersection({"offline", "starting"}):
+                raise ConnectionError("heartbeat")
+        found = active_room(listing, role)
         if found != cfg["room"] or role not in cfg["roles"]:
             raise PermissionError("room")
         return found
@@ -181,5 +190,6 @@ if __name__ == "__main__":
     try:
         run(sys.argv[1])
     except Exception as exc:
-        print(json.dumps({"state": "unavailable", "reason": type(exc).__name__}), flush=True)
+        reason = "session_expired" if isinstance(exc, PermissionError) and str(exc) == "session_expired" else type(exc).__name__
+        print(json.dumps({"state": "unavailable", "reason": reason}), flush=True)
         sys.exit(1)

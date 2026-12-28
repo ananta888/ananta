@@ -40,7 +40,7 @@ partial class Trio
             var proc=publisher;
             if (proc==null || !videoReady) return;
             try { await WriteMeet(proc,Json().Serialize(cmd)); }
-            catch {if (publisher==proc) LeaveVideo("Meet-Verbindung beendet");}
+            catch {if (publisher==proc) VideoLost("Meet-Verbindung beendet");}
         }
         void Scene()
         {

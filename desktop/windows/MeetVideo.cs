@@ -36,7 +36,7 @@ partial class Trio
             root.Children.Add(new TextBlock { Text = "Aufgabentitel für Meet (optional)" });
             root.Children.Add(workTitle);
             root.Children.Add(shareWork);
-            joinVideo.Click += (s,e) => { if (publisher == null) JoinVideo(); else LeaveVideo(); };
+            joinVideo.Click += (s,e) => { if (publisher == null && !retryPending) JoinVideo(); else LeaveVideo(); };
             shareView.Checked += (s,e) => { ResetView(); MeterText(); };
             shareView.Unchecked += (s,e) => { ResetView(); MeterText(); };
             shareWork.Checked += (s,e) => { workTitle.IsReadOnly = true; nextFrame = DateTime.MinValue; };
@@ -45,6 +45,35 @@ partial class Trio
             meetView.Unlink.Click += (s,e) => LeaveVideo();
             foreach (var b in new[] {meetView.Logout, meetView.Login})
                 b.Click += (s,e) => { foreach (var p in pets) p.LeaveVideo(); };
+        }
+
+        int retryTicket, attempts;
+        bool retryPending;
+        DateTime joinedSince;
+
+        async void VideoLost(string reason)
+        {
+            try {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AnantaTrio");
+                File.WriteAllText(Path.Combine(dir, "meet-last-" + names[id] + ".txt"),
+                    DateTime.UtcNow.ToString("o") + " " + reason);
+            } catch (IOException) {} catch (UnauthorizedAccessException) {}
+            bool reconnect = retryPending || videoReady || attempts > 0;
+            int number = attempts + 1;
+            string detail = reason == "session_expired" ? "Bitte bei Meet erneut anmelden." :
+                reason == "PermissionError" ? "Raum oder Berechtigung prüfen." : reason;
+            LeaveVideo("Meet beendet · " + detail);
+            if (closing || !reconnect || number > 5 || reason == "session_expired" ||
+                reason == "PermissionError" || reason == "meet_forbidden") return;
+            int ticket = retryTicket;
+            attempts = number;
+            retryPending = true;
+            joinVideo.Content = "Wiederverbindung abbrechen";
+            videoState.Text = "Verbindung unterbrochen · " + detail + " · neuer Versuch " + number + "/5";
+            await Task.Delay(2000 << (number - 1));
+            if (ticket != retryTicket || closing || !retryPending) return;
+            retryPending = false;
+            JoinVideo();
         }
 
         public void JoinVideo()
@@ -59,7 +88,7 @@ partial class Trio
                 joinVideo.Content = "Meet verlassen";
                 proc.OutputDataReceived += (s,e) => videoState.Dispatcher.BeginInvoke(new Action(() => {
                     if (publisher != proc) return;
-                    if (e.Data == null) { LeaveVideo("Verbindung beendet · Anmeldung, Raum und Videorechte prüfen."); return; }
+                    if (e.Data == null) { VideoLost("Prozess beendet"); return; }
                     try {
                         var info = Json().Deserialize<Dictionary<string,object>>(e.Data);
                         if(MeetValue(info,"state").StartsWith("meet")){MeetMic(proc,info);return;}
@@ -67,9 +96,10 @@ partial class Trio
                         voiceAllowed=MeetBool(info,"speech");roomVoice.IsEnabled=voiceAllowed;
                         if(!voiceAllowed)roomVoice.IsChecked=false;
                         if (MeetValue(info,"state") != "joined") {
-                            LeaveVideo("Beitritt beendet · " + MeetValue(info,"reason") + " · Raum und Rechte prüfen."); return;
+                            VideoLost(MeetValue(info,"reason")); return;
                         }
-                        if(!videoReady){videoReady = true; Scene();}
+                        if(!videoReady){joinedSince=DateTime.UtcNow;videoReady = true; Scene();}
+                        if ((DateTime.UtcNow - joinedSince).TotalSeconds >= 60) attempts = 0;
                         screenAllowed = MeetBool(info,"screen");
                         videoState.Text = "Im Raum · " + MeetValue(info,"peers") + " Teilnehmer · " +
                             (MeetBool(info,"acknowledged") ? "Videoempfang bestätigt" : "Warte auf Empfang") +
@@ -79,7 +109,7 @@ partial class Trio
                 }));
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
-            } catch { LeaveVideo("Meet konnte nicht starten. Ubuntu prüfen."); }
+            } catch { VideoLost("Ubuntu konnte nicht starten"); }
         }
 
         void ResetView()
@@ -91,6 +121,7 @@ partial class Trio
 
         public void LeaveVideo(string message="Meet verlassen")
         {
+            retryTicket++; retryPending = false; attempts = 0;
             var proc = publisher;
             if(roomVoice!=null){if(roomVoice.IsChecked==true)EndMic("Meet beendet");roomVoice.IsChecked=false;roomVoice.IsEnabled=false;}
             CancelMeetMic();StopRound();together=false;
@@ -182,7 +213,7 @@ partial class Trio
                     (caption != null && shareWork.IsChecked != true)) data = null;
                 string line = data == null ? "{\"op\":\"clear\"}" : Json().Serialize(new {op="frame", jpeg=data,background=image!=null && backdrop.IsChecked==true});
                 await WriteMeet(proc,line);
-            } catch { if (publisher == proc) LeaveVideo("Freigabe beendet"); }
+            } catch { if (publisher == proc) VideoLost("Freigabe beendet"); }
             finally { if (publisher == proc) sending = false; }
         }
     }
