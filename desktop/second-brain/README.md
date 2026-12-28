@@ -50,7 +50,7 @@ Nach dem Update einmal über „Bei Ananta Meet anmelden“ einloggen. Eine zuvo
 
 Die hellblaue Kontur zeigt das erkannte Blatt. Punkte kennzeichnen sichtbare Ecken. Beim Durchziehen können Anfang oder Ende außerhalb des Bildes liegen. Dann bleiben die seitlichen Linien sichtbar. Blaue Textrahmen sind vorläufige Bildmerkmale. Sobald Tesseract.js Messwerte liefert, zeigen die Rahmen die Konfidenz der jeweiligen Zeile. Grün bedeutet mindestens Zielwert, Orange bis zu zehn Prozentpunkte darunter, Rot mehr als zehn Punkte darunter. Bei eng stehenden Zeilen werden überlappende Zahlenschilder ausgelassen. Die Anzeige zeichnet auf einer getrennten Ebene. Im Schnellmodus kann die Aufnahme vor dem Eintreffen der OCR-Werte abgeschlossen sein.
 
-## Durchziehen und freiwillige Live-Diagnose (Meet v25)
+## Durchziehen und freiwillige Live-Diagnose (Meet v26)
 
 Oberkante mit etwas Text zeigen, beide Seitenränder sichtbar halten und das Papier langsam nach oben ziehen. Die Miniatur zeigt den tatsächlich zusammengesetzten Stand. Bei einer Lücke zur letzten Textstelle zurückgehen oder „Blatt neu beginnen“ wählen. Der Scanner gleicht leichte Schräglage und für die OCR auch Helligkeitsunterschiede aus. Die abschließende OCR bewertet die zusammengesetzte Seite. Unterhalb des Ziels bleiben Ergebnisse ab drei Wörtern zur Prüfung erhalten. Die Konfidenz ist ein Schätzwert der OCR und keine gemessene Trefferquote.
 
@@ -60,7 +60,7 @@ Unter der Kamera zeigt die A4-Ansicht im Hochformat den zusammengesetzten Bildst
 
 Die Live-Lesungen werden über ihre Lage auf der Seite zusammengeführt. Bei der Schlussprüfung ersetzt eine stärkere Lesung nur eine eindeutig zuordenbare, ähnliche Zeile mit übereinstimmenden Zahlen, mindestens 80 Punkten und mindestens fünf Punkten Vorsprung. Der Gesamtwert stammt aus dem abschließenden OCR-Lauf. Die Vorschau verändert die Bilddatei nicht. Vor dem Senden insbesondere Zahlen und Namen prüfen.
 
-Ab v21 öffnet Live-Scan standardmäßig „Durchziehen ↑“. Alle drei Modi zeigen das Feld „A4 Live · v25“ vor dem Kamerastart. Im Betrieb gibt die Neigung die geschätzte Blattausrichtung an. Ein Strich bedeutet, dass keine verwertbaren Seitenränder vorliegen. Die automatische Drehkorrektur und der streifenweise Seitenaufbau gelten für Durchziehen. Die beiden anderen Modi zeigen eine Vorschau des aktuellen Ausschnitts. Bei Durchziehen spart die OCR-Kopie einen schmalen Rand aus, um Kamerakanten nicht als Schrift zu lesen. Randnotizen am Original prüfen.
+Ab v21 öffnet Live-Scan standardmäßig „Durchziehen ↑“. Alle drei Modi zeigen das Feld „A4 Live · v26“ vor dem Kamerastart. Im Betrieb gibt die Neigung die geschätzte Blattausrichtung an. Ein Strich bedeutet, dass keine verwertbaren Seitenränder vorliegen. Die automatische Drehkorrektur und der streifenweise Seitenaufbau gelten für Durchziehen. Die beiden anderen Modi zeigen eine Vorschau des aktuellen Ausschnitts. Bei Durchziehen spart die OCR-Kopie einen schmalen Rand aus, um Kamerakanten nicht als Schrift zu lesen. Randnotizen am Original prüfen.
 
 ## Neigung und optionale Strategie ab v22
 
@@ -77,3 +77,9 @@ Nach Kamerastart „Testvideo aufnehmen“ wählen. Vor dem Beenden die Gesamtpr
 Ab v25 zeigt der Scanner die geschätzte Summe, den Durchschnitt je 100 Anfragen und eine Hochrechnung für das gewählte Limit in USD. Fehlende Verbrauchsdaten werden separat gezählt. Anfragenversuche zählen auch bei Verbindungsfehlern gegen das Limit. Aus- und Einschalten von Jev setzt den Zähler nicht zurück. Die Beträge beruhen auf den vom Adapter hinterlegten Preisen und sind keine Abrechnung.
 
 Bei veränderter Blattgröße prüft Durchziehen zusätzlich die Überlappung gröberer Textmerkmale. Blanke oder mehrdeutige Bereiche reichen für den Anschluss nicht aus. Kurz vor dem erwarteten A4-Ende kann auch wenig Text für die Erkennung der Unterkante ausreichen. Bei niedriger OCR-Sicherheit wird der nächste Kameraausschnitt mit höherer Auflösung geprüft, soweit die Kamera sie liefert.
+
+## Positionsansicht und reproduzierbarer Kameratest
+
+In v26 zeigt die linke Seite die OCR-Wörter auf einem A4-Raster und lange, kontrastreiche gerade Linien. „Original“ blendet den zugehörigen Bildstand ein. Eine markierte Zeile ist in beiden Ansichten verknüpft. Rechts stehen die horizontale Position des Zeilenanfangs und die vertikale Position der Zeilenmitte in geschätzten Millimetern ab der linken oberen Ecke. Die Erkennung rekonstruiert keine fehlenden Feldinhalte. „Nur prüfen“ filtert nach Zielwert und erkannten Zahlenabweichungen. Die Videoaufnahme zeigt während des Scans den ausgewählten Bildstand und die Analyse. Am Schluss folgen Original und Formular.
+
+Im gepatchten Meet-Projekt startet `ANANTA_SCAN_REPLAY=/pfad/zum/clip.webm node --test test/replay-scanner.test.js` Firefox mit einer lokalen Testinstanz. Der Test erwartet das querformatige Kamerafeld einer 1000 × 1112 Pixel großen Scanneraufnahme. Nur das obere Kamerabild wird als Quelle verwendet. Darin eingebrannte Markierungen sowie die verringerte Auflösung beeinflussen die Messung. Der Test sendet nichts zum Import. Für eine kostenpflichtige zweite Messung mit Jev zusätzlich ANANTA_TEST_JEV=1, SB_STRATEGY_ROOT und TYPESAFE_API_KEY_FILE in der Umgebung setzen. Nur die vier Messstufen gelangen zu Jev. OCR-Konfidenz bewertet die Sicherheit der Texterkennung, eine Fehlerquote erfordert separat geprüften Referenztext.
