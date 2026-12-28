@@ -319,6 +319,7 @@ partial class Trio
                 win.Show();
             if (following != this && !b.Contains((int)tx + size / 2, (int)ty + size / 2))
                 Home();
+            CheckJev(screen);
             bool active = following == this;
             var profile = active && (mode == 0 || mode == 4) ? "follow" : modes[mode];
             var rule = rules.actions[profile + "/" + cursor.state];
@@ -344,6 +345,13 @@ partial class Trio
                     tx = x;
                     ty = y;
                 }
+            }
+            else if (jevOn && jevMove && !locked && !pinned && !DeskVisible && !win.IsMouseOver &&
+                     (F.Control.ModifierKeys & F.Keys.Control) == 0)
+            {
+                // Keep the destination chosen by Jev until the scene changes.
+                rule = rules.actions["explore/open"];
+                automatic = true;
             }
             else if (roam)
             { /* Explore already selected the next reachable cell. */
@@ -473,6 +481,7 @@ partial class Trio
                 Add(menu, names[p.id] + " · Chat", () => item.Quick(false));
             }
             Add(menu, "Konfiguration · alle drei", () => pets[1].Open(2));
+            Add(menu, "Jev Live · alle stoppen", StopJev);
             explorationItem = new F.MenuItem("Erkundung für alle drei erlauben …", (sender, e) => ToggleExplore());
             menu.MenuItems.Add(explorationItem);
             Add(menu, "Erkundungskarte leeren",

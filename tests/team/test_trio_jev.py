@@ -45,3 +45,38 @@ def test_missing_key_and_invalid_image(monkeypatch):
         with pytest.raises(jev.VisionRequestError) as err:
             jev.classify(b"invalid", 5000)
         assert err.value.code == reason
+
+
+def test_live_uses_one_asset_and_stays_put_on_uncertainty(monkeypatch):
+    monkeypatch.setattr(jev, "read_api_key", lambda: "unit-test")
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 360)).save(buf, "PNG")
+    usage = {"input_tokens": 1234, "output_tokens": 45}
+
+    class Reply:
+        status_code = 200
+
+        def json(self):
+            return {
+                "model": "jev-1.14.0",
+                "usage": usage,
+                "answers": {
+                    "surface": {"type": "choice", "choice": "dialog", "confidence": 0.99},
+                    "space": {"type": "choice", "choice": "bottom_left", "confidence": 0.4},
+                    "help": {"type": "choice", "choice": "dialog", "confidence": 0.92},
+                },
+            }
+
+    def post(session, url, **kw):
+        assert len(kw["json"]["assets"]) == 1
+        assert set(kw["json"]["questions"]) == {"surface", "space", "help"}
+        return Reply()
+
+    monkeypatch.setattr(jev.requests.Session, "post", post)
+    data = jev.classify(buf.getvalue(), 5000, live=True)
+    assert data["space"] == "stay" and data["help"] == "dialog"
+    assert data["grants_permission"] is False
+    assert data["input_tokens"] == 1234 and data["output_tokens"] == 45
+    usage["input_tokens"] = -1
+    with pytest.raises(jev.VisionRequestError):
+        jev.classify(buf.getvalue(), 5000, live=True)

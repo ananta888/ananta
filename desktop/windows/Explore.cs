@@ -16,6 +16,11 @@ partial class Trio
     const int LocalWidth = 240, LocalHeight = 180;
     static void ToggleExplore()
     {
+        if (pets.Exists(p => p.JevRunning))
+        {
+            MessageBox.Show("Bitte zuerst Jev Live stoppen.", "Gemeinsame Erkundung");
+            return;
+        }
         if (!exploring)
         {
             string models = "";

@@ -15,7 +15,8 @@ def call():
     if role not in ("infinity", "ananta", "luna"):
         raise ValueError()
     body = req["body"]
-    jev = req["op"] == "vision" and body.get("manual_jev") is True
+    live = req["op"] == "vision" and body.get("live_jev") is True
+    jev = live or (req["op"] == "vision" and body.get("manual_jev") is True)
     if req["op"] == "navigate":
         from navigation import decide
 
@@ -33,7 +34,7 @@ def call():
             path = "/v1/vision/decision"
             body = {"task": "screen-region-v1", "images": [body["image"]], "local_only": not jev}
             if jev:
-                body.update(runner="jev", manual_cloud=True)
+                body.update(runner="jev", manual_cloud=not live, live_cloud=live)
     elif req["op"] != "chat":
         raise ValueError()
     hub = "http://127.0.0.1:5000"
@@ -120,6 +121,8 @@ def call():
                 if source.get("provider") != "jev":
                     return {"error": "jev_unavailable"}
                 runtime.update(model=source["model"], confidence=data["fields"]["surface"]["confidence"])
+                if live:
+                    runtime.update({key: data[key] for key in ("space", "help", "input_tokens", "output_tokens")})
             elif gpu == "basalt":
                 source = data.get("provenance", {})
                 if source.get("provider") != "basalt" or source.get("model") != "qwen4-basalt":

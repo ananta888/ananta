@@ -172,7 +172,7 @@ partial class Trio
             }
             var result = Json().Deserialize<Dictionary<string, object>>(output.Result);
             if ((op == "vision" || op == "picture") && diagnostics != null && result != null)
-                foreach (var key in new[] { "mode", "error", "expert_cache_mib", "confidence", "model" })
+                foreach (var key in new[] { "mode", "error", "expert_cache_mib", "confidence", "model", "input_tokens", "output_tokens", "space", "help" })
                     if (result.ContainsKey(key))
                         diagnostics[key] = result[key];
             if (op == "picture" && (result == null || !result.ContainsKey("picture") || !true.Equals(result["picture"])))
@@ -245,6 +245,7 @@ partial class Trio
     static void SelfTest()
     {
         TestSelection();
+        Pet.CheckJevFrames();
         CheckExplore();
         CheckMotion();
         var rect = Crop(new D.Rectangle(-1920, 0, 1920, 1080), new D.Point(-1, 5), 640, 320);
@@ -347,6 +348,8 @@ partial class Trio
             add("Schnellanalyse", () => Quick(true));
             add("Großes Fenster", () => Open(0));
             add("Konfiguration", () => Open(2));
+            if (jevOn) add("Jev Live stoppen", StopJevLive);
+            else add("Jev Live konfigurieren …", () => Open(2));
             add(exploring ? "Erkundung beenden und Karte löschen" : "Erkundung für alle drei erlauben …",
                 ToggleExplore);
             add("Sichtfeld um mich zeigen", () => BeginScope(true));
@@ -623,6 +626,7 @@ partial class Trio
             answer = Box(202, true);
             analysis.Children.Add(answer);
             var config = Tab("Konfiguration");
+            JevPanel(config);
             ExplorePanel(config);
             VoiceSettings(config);
             MagicPanel(config);
