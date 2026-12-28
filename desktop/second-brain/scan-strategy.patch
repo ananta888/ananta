@@ -1,0 +1,92 @@
+diff --git a/meet_bridge/bridge.py b/meet_bridge/bridge.py
+index a4303de..1efb4ec 100755
+--- a/meet_bridge/bridge.py
++++ b/meet_bridge/bridge.py
+@@ -99,6 +99,9 @@ def process(private,job,vault,port):
+         if isinstance(request,dict) and set(request)=={"action","payload"} and request["action"]=="capture/preview":
+             from scan_observer import forward
+             body=forward(job["roomId"],request["payload"])
++        elif isinstance(request,dict) and set(request)=={"action","payload"} and request["action"]=="capture/strategy":
++            from scan_strategy import decide
++            body=decide(request["payload"])
+         else:
+             body=action_call(vault,port,request)
+         response={"status":200,"body":body}
+diff --git a/meet_bridge/scan_strategy.py b/meet_bridge/scan_strategy.py
+new file mode 100644
+index 0000000..8ecb754
+--- /dev/null
++++ b/meet_bridge/scan_strategy.py
+@@ -0,0 +1,53 @@
++"""Jev selects a local scan preset. Only bounded categorical measurements can leave."""
++import json
++import os
++import sys
++import time
++from pathlib import Path
++
++FIELDS = {
++    "motion": ("steady", "moving", "unstable"),
++    "tilt": ("level", "slanted", "steep"),
++    "overlap": ("matched", "lost"),
++    "quality": ("pending", "low", "near", "good"),
++}
++PRESETS = (
++    ("normal", "Stable and legible, keep standard local OCR."),
++    ("steady", "Unstable motion or strong tilt, require steadier frames."),
++    ("align", "Overlap lost, use more frequent tracking and seek previous lines."),
++    ("detail", "Stable but weak OCR, increase crop resolution and re-read."),
++)
++_next = 0.0
++
++
++def measurements(payload):
++    if type(payload) is not dict or set(payload) != set(FIELDS):
++        raise ValueError("unexpected fields")
++    clean = {}
++    for key, levels in FIELDS.items():
++        value = payload[key]
++        if type(value) is not int or not 0 <= value < len(levels):
++            raise ValueError("invalid level")
++        clean[key] = levels[value]
++    return json.dumps(clean, sort_keys=True)
++
++
++def decide(payload):
++    global _next
++    state = measurements(payload)
++    if not os.environ.get("SB_STRATEGY_ROOT") or time.monotonic() < _next:
++        return {"preset": "local"}
++    root = str(Path(os.environ["SB_STRATEGY_ROOT"]).resolve(strict=True))
++    if root not in sys.path:
++        sys.path.append(root)
++    from agent.services.decision_providers.types import DecisionQuestion, DecisionRequest
++    from agent.services.decision_providers.typesafe import TypeSafeJevProvider, RetryPolicy
++    request = DecisionRequest(state=state, questions=(DecisionQuestion(
++        key="strategy", kind="choice", instructions="Choose one A4 scanner preset. Prioritize lost overlap, then unstable motion, then low or near OCR quality.",
++        options=PRESETS),))
++    _next = time.monotonic() + 12
++    result = TypeSafeJevProvider(timeout_seconds=3, retry=RetryPolicy(max_retries=0)).decide(request)
++    choice = result.answers["strategy"].choice
++    if choice not in dict(PRESETS):
++        raise ValueError("unknown preset")
++    return {"preset": choice, "cost": round(result.usage.cost_usd, 9)}
+diff --git a/meet_bridge/test_scan_strategy.py b/meet_bridge/test_scan_strategy.py
+new file mode 100644
+index 0000000..09100b2
+--- /dev/null
++++ b/meet_bridge/test_scan_strategy.py
+@@ -0,0 +1,13 @@
++import json
++import unittest
++from scan_strategy import measurements
++
++
++class StrategyTest(unittest.TestCase):
++    def test_only_buckets(self):
++        base = dict(motion=0, tilt=0, overlap=0, quality=1)
++        self.assertEqual(json.loads(measurements(base)), dict(motion="steady", tilt="level", overlap="matched", quality="low"))
++        for bad in (dict(base, image="x"), dict(base, text="x"), dict(base, quality=True),
++                    dict(base, tilt=-1), dict(base, motion="x"), {}, dict(base, quality=4)):
++            with self.assertRaises(ValueError):
++                measurements(bad)
