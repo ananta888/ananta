@@ -62,6 +62,7 @@ partial class Trio
                     if (e.Data == null) { LeaveVideo("Verbindung beendet · Anmeldung, Raum und Videorechte prüfen."); return; }
                     try {
                         var info = Json().Deserialize<Dictionary<string,object>>(e.Data);
+                        if(MeetValue(info,"state").StartsWith("meet")){MeetMic(proc,info);return;}
                         if (MeetValue(info,"state").StartsWith("voice")) {if(spoken!=null)spoken.TrySetResult(MeetValue(info,"state")=="voiceDone");return;}
                         voiceAllowed=MeetBool(info,"speech");roomVoice.IsEnabled=voiceAllowed;
                         if(!voiceAllowed)roomVoice.IsChecked=false;
@@ -92,7 +93,7 @@ partial class Trio
         {
             var proc = publisher;
             if(roomVoice!=null){if(roomVoice.IsChecked==true)EndMic("Meet beendet");roomVoice.IsChecked=false;roomVoice.IsEnabled=false;}
-            StopRound();together=false;
+            CancelMeetMic();StopRound();together=false;
             if(gather!=null)gather.Content="Trio holen";
             publisher = null;
             videoReady = screenAllowed = sending = wasSharing = false;

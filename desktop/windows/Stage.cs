@@ -124,7 +124,7 @@ partial class Trio
         void ToggleMic()
         {
             if(listening!=null){EndMic("Mikrofon aus");return;}
-            if(voiceBusy || working || roundRunning){note.Text="Bitte laufenden Dialog beenden.";return;}
+            if(voiceBusy || working || roundRunning || micTurn!=null){note.Text="Bitte laufenden Dialog beenden.";return;}
             var script=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AnantaTrio","firefox","live_voice.py");
             var python=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Projekte","Lokale-KI-Windows",".venv","Scripts","python.exe");
             var start=new ProcessStartInfo(python,"-I -u \""+script+"\" "+names[id].ToLowerInvariant()){

@@ -20,6 +20,15 @@ Erfordert die separat installierte persönliche Meet-Bridge in Ubuntu unter `~/P
 - **Live-Sichtfeld teilen** setzt eine laufende Live-Unterstützung voraus. Zuerst Modell, Ausschnitt und Intervall wählen, Live starten und die Raumwahl wieder öffnen. Die Auswahl kann den **ganzen Monitor** umfassen. Nach dem Schließen der Einstellungen sehen alle Teilnehmer das nächste Live-Bild. Auch bei lokalem Modell verlässt dieses Bild den Rechner. Es gibt keine zusätzliche Aufnahme oder Modellanfrage. Das jeweilige Bild bleibt bis zum nächsten Intervall sichtbar. Während der Aufnahme-Pause wird es aus der Freigabe entfernt.
 - Beide Schalter starten aus. Zusammen ergeben sie eine zweite Videospur mit Bild und Statuszeile. **Live stoppen** beendet die Bildfreigabe. Ein separat freigegebener Arbeitsstatus bleibt aktiv. **Meet verlassen** beendet beide Spuren. Bei Ablauf der Anmeldung erneut anmelden und manuell beitreten.
 
+### Browser-Mikrofon in Meet
+
+1. Im aktuellen Meet-Tab dem Raum mit Ananta beitreten und **Mikrofon starten** wählen. Das gibt den Ton für den Raum frei.
+2. **Mit Ananta sprechen** in der Live-Ansicht oder in der 3D-Welt anklicken. Erst bei **Ananta hört zu** sprechen. Der Schalter zeigt auch die Verarbeitung und Sprachausgabe an.
+3. In kurzen Sätzen sprechen (maximal zehn Sekunden pro Abschnitt). Whisper läuft lokal auf dem Windows-Rechner der Schlange. Nur der erkannte Text geht an das konfigurierte Modell, ohne privaten Chatverlauf. Die Antwort hören alle im Raum. Der Windows-Sprachdialog muss dafür nicht geöffnet sein.
+4. Über **Stopp** die KI-Verarbeitung beenden. Das Raum-Mikrofon bei Bedarf gesondert stoppen.
+
+Die Serverfähigkeit `audio.receive` autorisiert grundsätzlich den Audioempfang für die Raumsitzung. Der Trio-Client beschränkt die Auswertung zusätzlich auf einen freigegebenen Mikrofonkanal mit laufender persönlicher Bestätigung über den Peer-Kanal. Bildschirmton ist ausgeschlossen. Eine abgelaufene oder beendete Freigabe verwirft ausstehende Antworten. Bei bereits an das Chatmodell übergebenen Texten ist ein Rückruf nicht möglich. Die Option `microphone` im privaten Profil aktiviert den Empfänger nur für Ananta.
+
 ### Dschungelwelt und Sprache
 
 - Ananta begrüßt neu verbundene Personen einmal je offenem Chatkanal. Der Link **Zur 3D-Welt am Wasserfall** vergrößert die laufende WebRTC-Kamera im gleichen Raum. Der Link enthält nur die Raum-ID. Die normale Anmeldung und Raumprüfung bleiben erforderlich. Die Welt wird im Maschinenclient gerendert. Zuschauer erhalten das Live-Bild und den Raumton. Sie steuern keine eigene Kamera in der Szene.

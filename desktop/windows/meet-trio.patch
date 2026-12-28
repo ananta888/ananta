@@ -147,34 +147,66 @@ index 49d8795..2908678 100644
              drawing.fillText(content.classification === "production" ? "IMPORTED" : content.classification === "test_only" ? "TEST" : "SYNTH", 128, 183);
            }, close: () => owned.close() });
 diff --git a/frontend/src/app/features/machine/machine-page.component.ts b/frontend/src/app/features/machine/machine-page.component.ts
-index 1feb83f..d75cf89 100644
+index 1feb83f..1208b7c 100644
 --- a/frontend/src/app/features/machine/machine-page.component.ts
 +++ b/frontend/src/app/features/machine/machine-page.component.ts
-@@ -62,6 +62,7 @@ export class MachinePageComponent implements OnDestroy {
+@@ -62,6 +62,10 @@ export class MachinePageComponent implements OnDestroy {
      cleanupFailed: () => this.session.error.set("machine_cleanup_failed"),
    });
    private readonly api = {
++    voiceInputs: () => this.machineAudio.sources().filter(s=>s.source==="microphone" && !!this.mesh.voiceToken(s.peerId))
++      .map(s=>({...s,token:this.mesh.voiceToken(s.peerId)})),
++    voiceFeedback: (peer:string,token:string,state:string) => this.mesh.voiceFeedback(peer,token,state),
 +    welcomeToStage: () => this.session.joined() ? this.mesh.welcomeToStage() : 0,
      join: (roomId: string, grant: string) => this.lifecycle.join(roomId, grant),
      renew: (grant: string) => this.session.renewMachine(grant),
      capabilities: () => Object.freeze({ schema: "ananta.meet-capabilities.v1", publication: "mp4-v1",
 diff --git a/frontend/src/app/features/room/room-page.component.html b/frontend/src/app/features/room/room-page.component.html
-index d01eb23..178f9d8 100644
+index d01eb23..ef7890b 100644
 --- a/frontend/src/app/features/room/room-page.component.html
 +++ b/frontend/src/app/features/room/room-page.component.html
-@@ -1,3 +1,11 @@
+@@ -1,3 +1,22 @@
 +@if(session.joined() && jungle()){
 +  <div class="jungle-stage" role="dialog" aria-label="Anantas 3D-Welt" (keydown.escape)="closeJungle()">
 +    @if(jungleCamera(); as camera) {
 +      <video id="jungle-video" autoplay playsinline muted [appMediaStream]="camera.stream"></video>
 +    } @else {<p>Warte auf Anantas 3D-Bühne …</p>}
++@if (mesh.stageHost() && mesh.machineReceive.supports(mesh.stageHost(),"audio.receive")) {
++  <div class="voice-invite">
++    @if (media.active("microphone")) {
++      <button type="button" class="button primary" [attr.aria-pressed]="!!micSession()" (click)="toggleVoice()">{{voiceLabel()}}</button>
++      <span>Whisper lokal · Text ans Chatmodell · Antwort im Raum</span>
++    } @else {
++      @if (jungle()) {<button class="button primary" (click)="media.toggle('microphone')" [disabled]="!!media.pending()">Meet-Mikrofon starten</button>}
++      <span>Erst Mikrofon starten, dann „Mit Ananta sprechen“ wählen.</span>
++    }
++  </div>
++}
 +    <button autofocus class="button primary" (click)="closeJungle()">Zurück zum Raum</button>
 +  </div>
 +}
  <div class="app-frame" [class.has-session-dock]="session.joined() && activeSection() !== 'live'">
    <header class="topbar">
      <button class="brand" type="button" (click)="show('rooms')" aria-label="Zur Raumübersicht">
-@@ -530,7 +538,7 @@
+@@ -522,6 +541,17 @@
+             </div>
+             }
+
++@if (mesh.stageHost() && mesh.machineReceive.supports(mesh.stageHost(),"audio.receive")) {
++  <div class="voice-invite">
++    @if (media.active("microphone")) {
++      <button type="button" class="button primary" [attr.aria-pressed]="!!micSession()" (click)="toggleVoice()">{{voiceLabel()}}</button>
++      <span>Whisper lokal · Text ans Chatmodell · Antwort im Raum</span>
++    } @else {
++      @if (jungle()) {<button class="button primary" (click)="media.toggle('microphone')" [disabled]="!!media.pending()">Meet-Mikrofon starten</button>}
++      <span>Erst Mikrofon starten, dann „Mit Ananta sprechen“ wählen.</span>
++    }
++  </div>
++}
+             <app-media-control-bar (leaveRoom)="leave()" />
+           </div>
+
+@@ -530,7 +560,7 @@
                <span class="feature-icon violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 01-4 4H8l-5 3V7a4 4 0 014-4h10a4 4 0 014 4z"/></svg></span>
                <div><p class="eyebrow">DataChannel</p><h2>Raumchat</h2></div>
              </div>
@@ -183,7 +215,7 @@ index d01eb23..178f9d8 100644
              <form id="chat-form" class="chat-form" (submit)="$event.preventDefault(); sendChat()">
                <input id="chat-message" maxlength="2000" autocomplete="off" placeholder="Nachricht oder CodeCompass-Link…" [disabled]="!session.joined()" [ngModel]="chatInput()" (ngModelChange)="chatInput.set($event)" name="chatMessage">
                <button class="send-button" type="submit" [disabled]="!session.joined() || !chatInput().trim()" aria-label="Nachricht senden">↑</button>
-@@ -627,7 +635,7 @@
+@@ -627,7 +657,7 @@
            <div><button class="back-link" type="button" (click)="show('live')">← Zum Live-Raum</button><p class="eyebrow">DataChannel</p><h1>Raumchat</h1><p>Nachrichten laufen direkt und verschlüsselt zwischen den verbundenen Browsern.</p></div>
          </section>
          <section class="surface chat-page">
@@ -193,21 +225,47 @@ index d01eb23..178f9d8 100644
              <input id="chat-message" maxlength="2000" autocomplete="off" placeholder="Nachricht oder CodeCompass-Link an alle Peers" [disabled]="!session.joined()" [ngModel]="chatInput()" (ngModelChange)="chatInput.set($event)" name="chatMessage">
              <button class="button primary" type="submit" [disabled]="!session.joined() || !chatInput().trim()">Senden</button>
 diff --git a/frontend/src/app/features/room/room-page.component.ts b/frontend/src/app/features/room/room-page.component.ts
-index e54bff8..f1c117a 100644
+index e54bff8..56681dd 100644
 --- a/frontend/src/app/features/room/room-page.component.ts
 +++ b/frontend/src/app/features/room/room-page.component.ts
 @@ -105,6 +105,7 @@ type AppSection = "rooms" | "live" | "broadcast" | "captions" | "analysis" | "ch
    ],
    changeDetection: ChangeDetectionStrategy.OnPush,
    templateUrl: "./room-page.component.html",
-+  styles: [`.jungle-stage{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:#041e22;color:white}.jungle-stage video{width:100%;height:100dvh;object-fit:contain}.jungle-stage button{position:absolute;right:18px;top:16px;border-radius:20px}`],
++  styles: [`.voice-invite{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-radius:12px;background:#063c36;color:white;font-size:13px}.voice-invite button{position:static!important}.jungle-stage .voice-invite{position:absolute;bottom:8px;left:2%;max-width:96%}.jungle-stage{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:#041e22;color:white}.jungle-stage video{width:100%;height:100dvh;object-fit:contain}.jungle-stage button{position:absolute;right:18px;top:16px;border-radius:20px}`],
    providers: [
      BroadcastCoordinatorService,
      BroadcastDeliveryCapabilityService,
-@@ -129,6 +130,13 @@ export class RoomPageComponent implements OnInit, OnDestroy {
+@@ -129,6 +130,39 @@ export class RoomPageComponent implements OnInit, OnDestroy {
    readonly pageError = signal("");
    readonly notice = signal("");
    readonly activeSection = signal<AppSection>("rooms");
++  readonly micSession=signal("");
++  private voiceTimer?:ReturnType<typeof setInterval>;
++  private voiceHost="";
++  readonly voiceLabel=computed(()=>{
++    const labels:Record<string,string>={listen:"Ananta hört zu",think:"Ananta denkt nach",talk:"Ananta spricht",
++      ready:"Verbinde Whisper",retry:"Bitte noch einmal sprechen",busy:"Andere Stimme aktiv",fail:"Sprachdienst prüfen"};
++    const parts=this.mesh.voiceNotice().split(":");
++    return this.micSession() ? ((parts[1]===this.micSession() && labels[parts[2]])||"Verbinde Mikrofon")+" · Stopp" : "Mit Ananta sprechen";
++  });
++  stopVoice(){
++    if(this.voiceTimer)clearInterval(this.voiceTimer);
++    if(this.micSession())this.mesh.sendVoiceRequest(this.voiceHost,this.micSession(),false);
++    this.voiceTimer=undefined;this.micSession.set("");this.mesh.voiceNotice.set("");
++  }
++  toggleVoice(){
++    if(this.micSession()){this.stopVoice();return;}
++    const track=this.media.microphoneTrack();
++    if(!track || track.readyState!=="live" || !track.enabled)return;
++    const host=this.voiceHost=this.mesh.stageHost(),token=crypto.randomUUID().replaceAll("-","");
++    this.micSession.set(token);
++    const pulse=()=>{
++      if(track!==this.media.microphoneTrack() || track.readyState!=="live" || !track.enabled || !this.session.joined()
++        || !this.mesh.sendVoiceRequest(host,token,true))this.stopVoice();
++    };
++    this.voiceTimer=setInterval(pulse,850);pulse();
++  }
 +  readonly jungle = signal(location.hash==="#ananta-3d");
 +  readonly jungleCamera = computed(() => this.mesh.remoteMedia().find(m =>
 +    m.source==="camera" && m.kind==="video" && m.peerId===this.mesh.stageHost() && this.mesh.machineReceive.isMachine(m.peerId)));
@@ -218,21 +276,29 @@ index e54bff8..f1c117a 100644
    readonly stageViewMode = signal<"media" | "whiteboard">("media");
    readonly roomInput = signal("");
    readonly nameInput = signal(sessionStorage.getItem("webrtc-display-name") || "");
-@@ -401,7 +409,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
+@@ -319,6 +353,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
+   }
+
+   ngOnDestroy(): void {
++    this.stopVoice();
+     window.removeEventListener("beforeunload", this.beforeUnload);
+     window.removeEventListener("pagehide", this.pageHide);
+     if (this.directoryRefreshHandle) clearInterval(this.directoryRefreshHandle);
+@@ -401,7 +436,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
 
    async leave(): Promise<void> {
      await this.resetBroadcastPreflight();
 -    this.stage.reset();
-+    this.closeJungle(); this.stage.reset();
++    this.stopVoice(); this.closeJungle(); this.stage.reset();
      this.captions.stop();
      this.media.stopAll();
      this.session.leave();
-@@ -412,7 +420,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
+@@ -412,7 +447,7 @@ export class RoomPageComponent implements OnInit, OnDestroy {
 
    async logout(): Promise<void> {
      await this.resetBroadcastPreflight();
 -    this.stage.reset();
-+    this.closeJungle(); this.stage.reset();
++    this.stopVoice(); this.closeJungle(); this.stage.reset();
      this.captions.stop();
      this.media.stopAll();
      this.session.leave();
@@ -274,7 +340,7 @@ index f21e570..e560905 100644
    readonly hasReply = chatReplyReference;
    readonly roomLink = codecompassRoomLink;
 diff --git a/frontend/src/app/webrtc/peer-mesh.service.ts b/frontend/src/app/webrtc/peer-mesh.service.ts
-index 71b5e4e..af417fa 100644
+index 71b5e4e..25d1d01 100644
 --- a/frontend/src/app/webrtc/peer-mesh.service.ts
 +++ b/frontend/src/app/webrtc/peer-mesh.service.ts
 @@ -210,6 +210,7 @@ export class PeerMeshService {
@@ -285,10 +351,37 @@ index 71b5e4e..af417fa 100644
    readonly remoteMedia = signal<readonly RemoteMediaView[]>([]);
    readonly participantCount = signal(0);
    readonly chat = signal<readonly ChatEntry[]>([]);
-@@ -952,6 +953,23 @@ export class PeerMeshService {
+@@ -919,6 +920,8 @@ export class PeerMeshService {
+   }
+
+   removePeer(peerId: string): void {
++    this.voiceRequests.delete(peerId);
++    if(this.stageHost()===peerId)this.stageHost.set("");
+     const peer = this.peers.get(peerId);
+     if (!peer) return;
+     this.logSignalingEvent("remove-peer", { peer: peerId, connectionState: peer.pc.connectionState });
+@@ -952,6 +955,41 @@ export class PeerMeshService {
      this.refreshAnalysisContext();
    }
 
++  readonly voiceNotice = signal("");
++  private readonly voiceRequests = new Map<string,{until:number,token:string}>();
++  sendVoiceRequest(host:string, token:string, active:boolean):boolean {
++    const channel=this.peers.get(host)?.channels.get("chat");
++    if (this.stageHost()!==host || !this.machineReceive.supports(host,"audio.receive")
++        || channel?.readyState!=="open" || channel.bufferedAmount>=CHAT_BUFFER_LIMIT) return false;
++    try {channel.send("trio-mic:"+(active?"on:":"off:")+token);return true;} catch {return false;}
++  }
++  voiceToken(peer:string):string {
++    const grant=this.voiceRequests.get(peer);
++    return grant && performance.now()<grant.until && this.peers.get(peer)?.channels.get("chat")?.readyState==="open" ? grant.token : "";
++  }
++  voiceFeedback(peer:string,token:string,state:string) {
++    if (!token || this.voiceToken(peer)!==token || !["ready","listen","think","talk","retry","busy","fail"].includes(state)) return;
++    const channel=this.peers.get(peer)?.channels.get("chat");
++    if(channel?.readyState==="open" && channel.bufferedAmount<CHAT_BUFFER_LIMIT)channel.send("trio-state:"+token+":"+state);
++  }
++
 +  private readonly welcomed = new WeakSet<RTCDataChannel>();
 +  welcomeToStage(): number {
 +    if (!this.machineReceive.isMachine(this.ownId) || !this.machineReceive.supports(this.ownId,"chat.send")
@@ -309,7 +402,7 @@ index 71b5e4e..af417fa 100644
    sendChat(text: string): void {
      if (this.machineReceive.isMachine(this.ownId) && !this.machineReceive.supports(this.ownId, "chat.send")) return;
      const value = text.trim();
-@@ -1059,6 +1077,7 @@ export class PeerMeshService {
+@@ -1059,6 +1097,7 @@ export class PeerMeshService {
    }
 
    clearChatHistory(): void {
@@ -317,7 +410,22 @@ index 71b5e4e..af417fa 100644
      this.chat.set([]);
    }
 
-@@ -1615,6 +1634,8 @@ export class PeerMeshService {
+@@ -1612,9 +1651,23 @@ export class PeerMeshService {
+         return;
+       }
+       if (kind === "chat") {
++        if(typeof data==="string" && data.length<90){
++          const request=/^trio-mic:(on|off):([a-f0-9]{32})$/.exec(data);
++          if(request && this.machineReceive.isMachine(this.ownId) && this.machineReceive.supports(this.ownId,"audio.receive")
++              && !this.machineReceive.isMachine(peer.id)){
++            if(request[1]==="on")this.voiceRequests.set(peer.id,{until:performance.now()+4000,token:request[2]});
++            else if(this.voiceRequests.get(peer.id)?.token===request[2])this.voiceRequests.delete(peer.id);
++            return;
++          }
++          if(peer.id===this.stageHost() && /^trio-state:[a-f0-9]{32}:(ready|listen|think|talk|retry|busy|fail)$/.test(data)){
++            this.voiceNotice.set(data);return;
++          }
++        }
          if (!this.machineReceive.chatAllowed(this.ownId, peer.id)) return;
          const modern = this.machineChatIngress.accept(data, peer.id, this.machineReceive.isMachine(peer.id), this.roomId, this.membershipEpoch());
          if (modern) {

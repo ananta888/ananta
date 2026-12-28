@@ -102,6 +102,9 @@ def run(role):
     if role == "Ananta" and cfg.get("welcome") is True:
         caps.append("chat.send")
 
+    if role=="Ananta" and cfg.get("microphone") is True:
+        caps.append("audio.receive")
+
     def grant():
         return service.companion_grant(principal, project, caps, identity)["grant"]
 
@@ -135,6 +138,8 @@ def run(role):
                         send(op="scene", model=model, zone=zone, together=item.get("together") is True,
                              guest=item.get("guest") if item.get("guest") in ROLES else "", angle=int(item["angle"]) % 360,
                              zoom=max(60, min(140, int(item["zoom"]))))
+                elif item.get("op")=="micDone" and item.get("result") in ("ready","fail","retry","busy"):
+                    send(op="micDone", token=item["token"], result=item["result"])
                 elif item.get("op") == "silence":
                     send(op="silence")
                 elif cfg.get("speech") is True and item.get("op") == "speech" and len(line)<2300000:
@@ -142,13 +147,14 @@ def run(role):
                     if 0 < len(audio) <= 1653750 and len(audio) % 2 == 0:
                         speaker = item.get("speaker",role)
                         if speaker in ROLES:
-                            send(op="speech", pcm=item["pcm"], speaker=speaker, words=str(item.get("words",""))[:470])
+                            send(op="speech", token=item.get("token"), pcm=item["pcm"], speaker=speaker, words=str(item.get("words",""))[:470])
         finally:
             done.set()
 
     try:
         send(op="start", room=room, grant=initial, session=identity["session_id"], clip=clip, role=role,
-             screen="screen.publish" in caps, speech="speech.publish" in caps, welcome="chat.send" in caps)
+             screen="screen.publish" in caps, speech="speech.publish" in caps, welcome="chat.send" in caps,
+             receive="audio.receive" in caps)
         threading.Thread(target=consume, daemon=True).start()
         renewal = time.monotonic() + 210
         check = time.monotonic() + 12

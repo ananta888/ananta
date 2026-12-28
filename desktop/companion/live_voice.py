@@ -119,6 +119,12 @@ def main(role, test=False):
         result = recognize(model, utterance(audio[k:k+1600] for k in range(0,len(audio)-1599,1600)))
         emit("test", text=result, seconds=round(time.monotonic()-start,2))
         return
+    if sys.argv[2:] == ["--meet"]:
+        raw = sys.stdin.buffer.read(320001)
+        if not raw or len(raw)>320000 or len(raw)%3200:
+            raise ValueError()
+        emit("question",text=recognize(model,raw))
+        return
     commands = queue.Queue()
     threading.Thread(target=supervise, args=(commands,), daemon=True).start()
     while True:

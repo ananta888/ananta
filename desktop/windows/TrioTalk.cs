@@ -70,11 +70,11 @@ partial class Trio
                 return result.Result.Trim();
             }
         }
-        async Task SpeakOnStage(int actor,string text,string audio)
+        async Task SpeakOnStage(int actor,string text,string audio,string token=null)
         {
             var wait=spoken=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             try {
-                await WriteMeet(publisher,Json().Serialize(new{op="speech",pcm=audio,speaker=names[actor],words=text}));
+                await WriteMeet(publisher,Json().Serialize(new{op="speech",token=token,pcm=audio,speaker=names[actor],words=text}));
                 await Task.WhenAny(wait.Task,Task.Delay(45000));
                 if(!wait.Task.IsCompleted || !wait.Task.Result)throw new IOException();
             } finally {if(spoken==wait)spoken=null;}
@@ -85,7 +85,7 @@ partial class Trio
             if(!videoReady || !voiceAllowed || roomVoice.IsChecked!=true){
                 roundState.Text="Für das Gespräch Raumton einschalten und in Meet beitreten.";return;
             }
-            if(listening!=null || voiceBusy){roundState.Text="Für die Gesprächsrunde zuerst das Mikrofon ausschalten.";return;}
+            if(listening!=null || voiceBusy || micTurn!=null){roundState.Text="Für die Gesprächsrunde zuerst das Mikrofon ausschalten.";return;}
             string topic=roundTopic.Text.Trim();
             if(!greeting && topic.Length==0){roundState.Text="Bitte ein gemeinsames Thema eingeben.";return;}
             if(automatic!=null)automatic.IsChecked=false;

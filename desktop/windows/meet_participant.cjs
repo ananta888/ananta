@@ -6,6 +6,7 @@ const {setTimeout: delay} = require('node:timers/promises');
 const url = 'https://webrtc.ananta.de/machine';
 const lines = createInterface({input: process.stdin});
 const play = require('./trio-speech.cjs');
+let microphone;
 let caption={}, scene = {}, speechId, speaking = false;
 let browser, page, lastAuth = Date.now(), renewal, frame, stopping = false;
 function report(state, fields = {}) {
@@ -34,6 +35,8 @@ lines.on('line', line => {
   if (cmd.op === 'frame') frame = {jpeg: cmd.jpeg, background:cmd.background, at: Date.now()};
   if (cmd.op === 'clear') frame = null;
   if (cmd.op === 'scene') scene = cmd;
+  if (cmd.op==='micDone') microphone?.complete(cmd.token,cmd.result);
+  if (cmd.token && cmd.op==='speech' && !microphone?.accepts(cmd.token)) { report('voiceFailed');return; }
   if (speechId && page.url()===url && ['speech','silence'].includes(cmd.op)) {
     if (cmd.op==='speech' && speaking) return;
     speaking = cmd.op==='speech';
@@ -44,7 +47,7 @@ lines.on('line', line => {
   }
 });
 
-async function publish({room, grant, session, clip, screen, role, speech, welcome}) {
+async function publish({room, grant, session, clip, screen, role, speech, welcome, receive}) {
   browser = await chromium.launch({headless:true, args:['--autoplay-policy=no-user-gesture-required']});
   page = await browser.newPage({permissions:[]});
   await page.addInitScript(() => {
@@ -70,6 +73,7 @@ async function publish({room, grant, session, clip, screen, role, speech, welcom
   await page.evaluate(([r,g]) => window.anantaMachine.join(r,g), [room,grant]);
   await page.evaluate(r=>{window.trioStage=window.createTrioStage(r)},role);
   if (speech) speechId=session;
+  if(receive)microphone=require('./meet-microphone.cjs')(page,report,()=>!stopping&&page.url()===url,()=>speaking);
   let retries = 0;
   while (!stopping && page.url() === url) {
     if (renewal) {
