@@ -20,3 +20,14 @@ python3 test_ananta_scan.py
 ```
 
 Der letzte Aufruf nutzt ein synthetisches schräges Foto und die lokalen Modelle.
+
+## Live-Scan
+
+Im Tab **Live-Scan** wählt man die Aufteilung und das Aufnahmeverfahren. Standardmäßig landen alle bestätigten Blätter in einem Dokument. Alternativ wird jedes Blatt einzeln abgelegt. Das System erkennt einen physischen Blattwechsel anhand der Bildstruktur und im Mehrfachmodus auch über Textvergleich. Die Zuordnung mehrerer Briefe innerhalb eines Stapels erfolgt durch getrennte Serien.
+
+1. Helles Papier auf eine dunkle, ruhige Fläche legen. Alle vier Ecken im Kamerabild halten. Auf **Live-Scan starten** tippen.
+2. Kurz ruhig halten. Im Modus **Mehrfachaufnahme** liest Tesseract.js auf dem Gerät verschiedene Einzelbilder mit wechselnder Skalierung und Kontrast. Die letzten drei Lesungen dienen als Vergleich. Für die Annahme müssen zwei Lesungen das gewählte Ziel erreichen (Standard 85 %), mindestens 88 % Wortübereinstimmung gemessen am Dice-Koeffizienten mit Wortanzahlen aufweisen und in allen erkannten Zahlenfolgen übereinstimmen. Das besser bewertete Foto des bestätigten Paars bleibt samt vorläufiger OCR erhalten. Die Konfidenz ist keine Garantie für korrekten Text.
+3. Erst nach dem Haken zum nächsten Blatt wechseln. Bei fünf erfolglosen Versuchen das Blatt neu ausrichten. Sehr ähnliche Formulare können als Dubletten gelten. Bei Bedarf **Schnell · Einzelbild** wählen. Dieser Modus prüft nur Bildqualität und Bildstruktur.
+4. Über **Serie beenden & prüfen** Seiten auswählen, neu scannen oder verschieben. Vor Bestätigung bleiben Bilder im Arbeitsspeicher. Ein Neuladen verwirft die Entwürfe. Der Direktimport läuft erst nach **Geprüft · ans Second Brain senden**. Für die zusätzliche manuelle Paketverschlüsselung die normale Dokumentenerkennung nutzen.
+
+Die lokale Kameraprüfung startet ab 680 Pixeln an der kurzen Videokante. Der Scanner ist auf maximal zehn Seiten pro Serie und 16 MB pro Dokument ausgelegt. Der Test in test/second-brain-meet-scanner.browser.test.js verwendet einen simulierten Kamerastream und echte Browser-OCR, einen privaten Test-Raum sowie einen temporären Tresor.

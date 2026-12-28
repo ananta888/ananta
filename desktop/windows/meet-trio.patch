@@ -1,5 +1,5 @@
 diff --git a/frontend/second-brain/app.js b/frontend/second-brain/app.js
-index bfe3a73..1d6e424 100644
+index bfe3a73..179c44e 100644
 --- a/frontend/second-brain/app.js
 +++ b/frontend/second-brain/app.js
 @@ -2,6 +2,16 @@
@@ -19,7 +19,30 @@ index bfe3a73..1d6e424 100644
  document.querySelector("main").hidden=false;
  const $=id=>document.getElementById(id);
  const token="";
-@@ -260,8 +270,16 @@ async function sendPending(force=false){
+@@ -205,11 +215,12 @@ $("capture").onchange=selected;$("add-page").onclick=selected;
+ $("ocr-run").onclick=()=>{try{addSelected();const f=active();if(!f)throw Error("Zuerst eine Datei oder Kameraaufnahme wählen.");drawing=false;SB_OCR.run([f],true)}catch(e){say("ocr-status",e.message,true)}};
+ $("ocr-cancel").onclick=()=>SB_OCR.cancel();
+ showPages();
++const seriesOcr=new WeakMap();
+ async function buildPayload(files){
+  if(!isSecureContext||!crypto.subtle)throw Error("Sicherer Kontext (HTTPS oder localhost) erforderlich.");
+  if(!files.length||files.length>10||files.reduce((n,f)=>n+f.size,0)>LIMIT)throw Error("1–10 Seiten, insgesamt bis 16 MB.");
+  const pages=[];
+- for(const file of files){const page={mime:file.type,data:b64(new Uint8Array(await file.arrayBuffer()))};const pre=SB_OCR.get(file);if(pre)page.preliminary_ocr=pre;pages.push(page)}
++ for(const file of files){const page={mime:file.type,data:b64(new Uint8Array(await file.arrayBuffer()))};const pre=seriesOcr.get(file)||SB_OCR.get(file);if(pre)page.preliminary_ocr=pre;pages.push(page)}
+  return new TextEncoder().encode(JSON.stringify({filename:files[0].name,pages}));
+ }
+ async function encryptFile(files,password){
+@@ -234,7 +245,7 @@ async function verifyReceipt(receipt){
+  const ok=await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},key,from64(receipt.signature),new TextEncoder().encode(canon(body)));
+  if(!ok)throw Error("Importbeleg nicht vom Framework signiert.");
+  const rows=await tx("readonly",o=>o.getAll());
+- const row=rows.find(x=>x.hash===body.envelope_sha256);
++ const row=rows.find(x=>!x.received&&x.hash===body.envelope_sha256)||rows.find(x=>x.hash===body.envelope_sha256);
+  if(!row)throw Error("Kein entsprechendes Paket in dieser Warteschlange.");
+  row.received=true;row.receipt=receipt;if(row.direct)delete row.pack;
+  await tx("readwrite",o=>o.put(row));await showQueue();
+@@ -260,8 +271,16 @@ async function sendPending(force=false){
    for(const row of rows.filter(x=>x.direct&&!x.received&&x.pack&&(force||!x.blocked))){
     say("capture-status","Übertrage zum Framework · lokale OCR läuft …");
     try{
@@ -37,7 +60,7 @@ index bfe3a73..1d6e424 100644
     }catch(e){say("capture-status",e.message.includes("Scan lokal")?e.message:"Noch nicht bestätigt · Scan lokal gespeichert. Später erneut versuchen.",true);break}
    }
   }finally{sending=false;await showQueue()}
-@@ -274,7 +292,7 @@ $("send-direct").onclick=async()=>{
+@@ -274,7 +293,7 @@ $("send-direct").onclick=async()=>{
    if(SB_OCR.busy())SB_OCR.cancel("Vor-OCR beendet; fertige Ergebnisse werden übernommen.");
    const pack={v:2,kind:"direct",payload:b64(await buildPayload(pendingPages))};
    const id=crypto.randomUUID(),hash=await hashPack(pack);
@@ -46,22 +69,401 @@ index bfe3a73..1d6e424 100644
    pendingPages.length=0;activeIndex=0;showPages();showPanel("storage");$("capture").value="";
    say("capture-status","Scan lokal gespeichert · warte auf bestätigten Framework-Import.");
    await showQueue();await sendPending(true);
+@@ -303,7 +322,27 @@ async function showQueue(){
+ window.addEventListener("online",()=>sendPending());document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendPending()});
+ setInterval(()=>{if(!document.hidden)sendPending()},15000);
+ function showMeta(p,m){p.append(node("small",m.ocr+" · Kategorie: "+m.category+" (Vorschlag)"));for(const [title,field] of [["Absender",m.sender],["Datum",m.date],["Betreff",m.subject]])if(field){p.append(node("p",title+": "+field.value));const q=node("small",field.evidence+" · "+field.confidence);p.append(q)}for(const d of m.deadline_candidates){const x=node("p","Mögliche Frist: "+d.value+" · "+d.evidence);x.className="warn";p.append(x)}}
+-function hasDrafts(){return pendingPages.length>0||SB_CAMERA.active||!$("camera-stop").disabled||SB_OCR.busy()||
++const series=createSeriesScanner(async groups=>{
++ if(encryptedOption.checked)throw Error("Zusätzliche Paketverschlüsselung aktiv. Für den Direktimport in der Ablage deaktivieren oder die normale Dokumentenerkennung nutzen.");
++ const rows=[];
++ for(const files of groups){
++  const pack={v:2,kind:"direct",payload:b64(await buildPayload(files))};
++  rows.push({id:crypto.randomUUID(),hash:await hashPack(pack),pack,scan:scanSettings(),direct:true,received:false});
++ }
++ await tx("readwrite",store=>{let last;for(const row of rows)last=store.add(row);return last});
++ void showQueue();void sendPending();
++},seriesOcr);
++window.addEventListener("message",e=>{
++ if(e.origin!==location.origin||e.source!==parent||!["sb-tab-scan","sb-tab-live","sb-tab-config"].includes(e.data))return;
++ const live=e.data==="sb-tab-live";
++ if(!live)series.stop();
++ if(e.data!=="sb-tab-scan")SB_CAMERA.stop("Kamera pausiert.");
++ document.body.classList.toggle("series-on",live);
++ $("series").hidden=!live;
++ window.scrollTo(0,0);
++});
++if(parent!==window)parent.postMessage("sb-ready",location.origin);
++function hasDrafts(){return series.drafts||pendingPages.length>0||SB_CAMERA.active||!$("camera-stop").disabled||SB_OCR.busy()||
+  [...document.querySelectorAll('input[type="file"]')].some(x=>x.files?.length)||
+  [...document.querySelectorAll('input[type="password"]')].some(x=>x.value.length>0);}
+ let swRegistration=null;
+diff --git a/frontend/second-brain/camera.js b/frontend/second-brain/camera.js
+index ec45152..04e3824 100644
+--- a/frontend/second-brain/camera.js
++++ b/frontend/second-brain/camera.js
+@@ -102,3 +102,268 @@ window.SB_CAMERA=(()=>{
+  update();
+  return {bind,stop,update,get active(){return !!stream}};
+ })();
++
++// Live series. Sample locally at ~5 Hz. No recordings or network activity.
++window.createSeriesScanner=function(submit,seriesOcr){
++ const el=id=>document.getElementById("batch-"+id);
++ const video=el("video"),mode=el("mode"),hint=el("hint"),note=el("note"),progress=el("progress");
++ const detector=document.createElement("canvas"),ctx=detector.getContext("2d",{willReadFrequently:true});
++ const detail=document.createElement("canvas"),dc=detail.getContext("2d",{willReadFrequently:true});
++ const pages=[];
++ const engine=el("engine"),target=el("target");
++ const multi=()=>engine.value==="multi";
++ let worker=null,reading=false,duplicate=null,blocked=false;
++ engine.onchange=()=>{target.disabled=!multi()};
++ function getWorker(){
++  if(!worker){
++   const root=new URL("ocr/",location.href).href;
++   worker=Tesseract.createWorker("deu+eng",1,{workerPath:root+"worker.min.js",corePath:root,
++    langPath:root,workerBlobURL:false,cacheMethod:"none",gzip:true}).then(async w=>{
++     await w.setParameters({tessedit_pageseg_mode:"6"});return w;
++    });
++  }
++  return worker;
++ }
++ function agreement(a,b){
++  const words=t=>t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
++  const x=words(a),y=words(b);
++  if(x.length<3||y.length<3)return 0;
++  const counts=new Map();
++  for(const w of x)counts.set(w,(counts.get(w)||0)+1);
++  let shared=0;
++  for(const w of y)if(counts.get(w)){shared++;counts.set(w,counts.get(w)-1)}
++  return 2*shared/(x.length+y.length);
++ }
++ const digits=t=>(t.match(/\d+(?:[.,:/-]\d+)*/g)||[]).join("|");
++ function commit(page){
++  const replaced=replacing>=0;
++  page.url=URL.createObjectURL(page.file);
++  if(replaced){selected=replacing;URL.revokeObjectURL(pages[selected].url);pages[selected]=page}
++  else{pages.push(page);selected=pages.length-1}
++  duplicate=page.signature;last=null;holdUntil=performance.now()+1200;
++  message("✓ Seite "+(selected+1)+(page.ocr?" · OCR "+Math.round(page.ocr.confidence)+" %":"")+" · Blatt wechseln","ok",100);
++  note.textContent="Noch nicht gesendet · zum Prüfen die Serie beenden.";
++  if(replaced||pages.length===10){stop();note.textContent=replaced?"Seite ersetzt · bitte prüfen.":"10 Seiten erreicht · bitte prüfen."}
++  else render();
++ }
++ async function compare(id,group,file,signature){
++  const session=getWorker();
++  reading=true;
++  const valid=()=>id===epoch&&group===last&&visible();
++  try{
++   const w=await session;
++   if(!valid())return;
++   const source=await createImageBitmap(file),c=document.createElement("canvas");
++   const scale=Math.min(1,(group.round%2?1580:1280)/Math.max(source.width,source.height));
++   c.width=Math.round(source.width*scale);c.height=Math.round(source.height*scale);
++   const context=c.getContext("2d");
++   if(group.round%2)context.filter="grayscale(1) contrast(125%)";
++   context.drawImage(source,0,0,c.width,c.height);source.close();
++   const {data}=await w.recognize(c,{rotateAuto:false},{text:true,blocks:false});
++   if(!valid())return;
++   const text=String(data.text||"").trim().slice(0,20000);
++   const confidence=Math.max(0,Math.min(100,Number(data.confidence)||0));
++   const page={signature,file,ocr:{confidence,text,width:c.width,height:c.height}};
++   const min=Number(target.value);
++   const hit=group.candidates.find(p=>digits(p.ocr.text)===digits(text)&&agreement(p.ocr.text,text)>=.88&&
++     Math.min(confidence,p.ocr.confidence)>=min);
++   group.round++;
++   if(hit){
++    const best=hit.ocr.confidence>confidence?hit:page;
++    if(pages.some((p,i)=>i!==replacing&&p.ocr&&digits(p.ocr.text)===digits(best.ocr.text)&&agreement(p.ocr.text,best.ocr.text)>.97)){
++     duplicate=signature;last=null;message("Schon erfasst · Blatt wechseln","ok");return;
++    }
++    const hash=await crypto.subtle.digest("SHA-256",await best.file.arrayBuffer());
++    if(!valid())return;
++    seriesOcr.set(best.file,{...best.ocr,kind:"preliminary",engine:"tesseract.js",version:"6.0.1/core-6.0.0",
++     languages:["deu","eng"],language_data:"Debian 1:4.1.0-2",
++     original_sha256:[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("")});
++    best.samples=group.round;
++    commit(best);return;
++   }
++   const conflict=group.candidates.some(p=>digits(p.ocr.text)!==digits(text));
++   group.candidates.unshift(page);group.candidates.length=Math.min(group.candidates.length,3);
++   group.score=Math.round(confidence);
++   group.advice=conflict?"Zahlen weichen ab · ruhig halten":confidence<min?"Licht und Schärfe verbessern":group.round===1?"Zweite Lesung …":"Text abgleichen …";
++   if(group.round>=5){blocked=true;group.advice="Bitte neu ausrichten oder näher heran";}
++   message("OCR "+group.score+" % · "+group.advice,conflict||confidence<min||blocked?"bad":"",confidence);
++  }catch{
++   if(id===epoch){stop();note.textContent="Browser-OCR nicht verfügbar. Schnellmodus wählen oder erneut starten."}
++  }finally{if(id===epoch)reading=false}
++ }
++ let stream=null,epoch=0,requesting=false,timer,selected=0,replacing=-1,review=false,saving=false;
++ let last=null,since=0,frames=0,holdUntil=0,previousTime=-1;
++ const visible=()=>document.body.classList.contains("series-on")&&!document.hidden;
++ const message=(text,kind="",amount=0)=>{
++  if(hint.textContent!==text)hint.textContent=text;
++  hint.dataset.kind=kind;progress.value=amount;
++ };
++ function render(){
++  const active=!!stream||requesting,n=pages.length;
++  el("count").textContent=n+(n===1?" Seite":" Seiten");
++  mode.disabled=active||saving;
++  engine.disabled=active||saving;target.disabled=active||saving||!multi();
++  const current=pages[selected];
++  el("read").hidden=!current?.ocr;
++  el("score").textContent=current?.ocr?"OCR "+Math.round(current.ocr.confidence)+" % · "+current.samples+" Bilder · Text prüfen":"";
++  el("text").textContent=current?.ocr?.text||"";
++  el("start").hidden=active||n>=10;
++  el("start").disabled=saving;
++  el("start").textContent=n?"Weiter scannen":"Live-Scan starten";
++  el("review").hidden=active||!n||review;
++  el("stop").hidden=!active;
++  el("stop").textContent=replacing>=0?"Ersetzen abbrechen":n?"Serie beenden & prüfen":"Kamera stoppen";
++  video.hidden=hint.hidden=progress.hidden=!active;
++  el("help").hidden=active;
++  document.getElementById("viewfinder").hidden=review&&!active&&n>0;
++  el("edit").hidden=!review||!n||active;
++  const list=el("pages");list.replaceChildren();
++  pages.forEach(({url},i)=>{
++   const b=document.createElement("button"),img=new Image();
++   img.src=url;img.alt="";b.append(img,String(i+1));
++   b.setAttribute("aria-label","Seite "+(i+1));b.setAttribute("aria-pressed",String(i===selected));
++   b.disabled=saving;
++   b.onclick=()=>{selected=i;stop();note.textContent="Seite "+(i+1)+" prüfen oder neu scannen.";};
++   list.append(b);
++  });
++  if(n){el("preview").src=pages[selected].url;list.scrollLeft=Math.max(0,list.children[selected].offsetLeft-list.offsetLeft-list.clientWidth/2+32)}
++  else el("preview").removeAttribute("src");
++  for(const id of ["replace","delete","send"])el(id).disabled=saving;
++  el("left").disabled=saving||selected===0;el("right").disabled=saving||selected>=n-1;
++ }
++ function stop(){
++  epoch++;clearTimeout(timer);requesting=false;
++  if(worker){worker.then(w=>w.terminate()).catch(()=>{});worker=null}
++  duplicate=null;reading=false;blocked=false;
++  if(stream)stream.getTracks().forEach(track=>track.stop());
++  stream=null;video.srcObject=null;replacing=-1;last=null;review=pages.length>0;
++  render();
++ }
++ function check(){
++  const W=video.videoWidth,H=video.videoHeight;
++  if(Math.min(W,H)<680)return "Auflösung zu niedrig · Rückkamera verwenden";
++  const scale=320/Math.max(W,H),w=Math.round(W*scale),h=Math.round(H*scale);
++  if(detector.width!==w||detector.height!==h){detector.width=w;detector.height=h}
++  ctx.drawImage(video,0,0,w,h);
++  const a=ctx.getImageData(0,0,w,h).data,gray=new Uint8Array(w*h),hist=new Uint32Array(256);
++  for(let i=0;i<gray.length;i++){const j=4*i;gray[i]=(a[j]+2*a[j+1]+a[j+2])>>2;hist[gray[i]]++}
++  let light=255,total=0;
++  while(light>0&&(total+=hist[light])<gray.length*.12)light--;
++  if(light<120)return "Zu dunkel · mehr Licht auf das Blatt";
++  const cut=Math.max(88,light*.68),rows=new Uint16Array(h),cols=new Uint16Array(w);
++  let count=0;
++  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(gray[y*w+x]>=cut){rows[y]++;cols[x]++;count++}
++  const x=cols.findIndex(n=>n>h*.17),y=rows.findIndex(n=>n>w*.17);
++  let r=w-1,b=h-1;
++  while(r>0&&cols[r]<=h*.17)r--;
++  while(b>0&&rows[b]<=w*.17)b--;
++  const bw=r+1-x,bh=b+1-y;
++  if(count<w*h*.19||bw<w*.33||bh<h*.33)return "Näher heran · Blatt mittig ausrichten";
++  if(x<3||y<3||r>w-4||b>h-4)return "Alle vier Ecken zeigen · dunkle Unterlage nutzen";
++  if(count<bw*bh*.72)return "Blatt gerade ausrichten und vollständig zeigen";
++  for(const cy of [y+Math.floor(bh*.09),b-Math.floor(bh*.09)])
++   for(const cx of [x+Math.floor(bw*.09),r-Math.floor(bw*.09)]){
++    let bright=0;
++    for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++)if(gray[(cy+i)*w+cx+j]>=cut)bright++;
++    if(bright<22)return "Hand wegnehmen · Blatt flach und gerade halten";
++   }
++  const rect=[x/w,y/h,bw/w,bh/h];
++  if(Math.min(W*bw/w,H*bh/h)<550)return "Näher heran · Schrift ist noch zu klein";
++  const dw=512,dh=Math.min(900,Math.round(dw*(bh/h*H)/(bw/w*W)));
++  if(detail.width!==dw||detail.height!==dh){detail.width=dw;detail.height=dh}
++  dc.drawImage(video,x/w*W,y/h*H,bw/w*W,bh/h*H,0,0,dw,dh);
++  const pixels=dc.getImageData(0,0,dw,dh).data,signature=new Float32Array(32*40);
++  let strong=0,edges=0,energy=0;
++  for(let j=Math.ceil(dh*.05);j<dh*.95;j++)for(let i=26;i<dw-26;i++){
++   const k=(j*dw+i)*4+1,v=pixels[k],dx=Math.abs(v-pixels[k-4]),dy=Math.abs(v-pixels[k-4*dw]);
++   const d=Math.max(dx,dy);
++   if(d>15){edges++;if(d>52)strong++}
++   if(d>10)signature[Math.floor(j*40/dh)*32+(i>>4)]+=Math.min(100,d);
++  }
++  if(edges<dw*dh*.002||strong<90||strong<edges*.10)return "Bitte schärfer · ruhig halten und fokussieren";
++  for(const n of signature)energy+=n*n;
++  const norm=Math.sqrt(energy)||1;
++  for(let i=0;i<signature.length;i++)signature[i]/=norm;
++  return {rect,signature};
++ }
++ function similarity(a,b){
++  let dot=0;
++  for(let i=0;i<a.length;i++)dot+=a[i]*b[i];
++  return dot;
++ }
++ async function tick(id){
++  if(id!==epoch||!stream)return;
++  if(!visible()){stop();return}
++  try{
++   const now=performance.now();
++   if(now<holdUntil||video.readyState<2||previousTime===video.currentTime)return;
++   previousTime=video.currentTime;
++   const sample=check();
++   if(typeof sample==="string"){duplicate=null;last=null;blocked=false;message(sample,"bad");return}
++   const {signature,rect}=sample;
++   if((duplicate&&similarity(duplicate,signature)>.97)||pages.some((p,i)=>i!==replacing&&(!multi()||!p.ocr)&&similarity(p.signature,signature)>.89)){
++    last=null;message("Schon erfasst · nächstes Blatt einlegen","ok");return;
++   }
++   if(!last||similarity(last.signature,signature)<.91||rect.some((n,i)=>Math.abs(n-last.rect[i])>.014)){
++    blocked=false;last={...sample,candidates:[],round:0};since=now;frames=1;message("Kurz ruhig halten");return;
++   }
++   frames++;
++   if(blocked||reading)return;
++   if(now-since<800||frames<5){message("Ruhig halten …","ok",Math.min(100,(now-since)/8));return}
++   if(multi()){
++    if(last.next&&now<last.next)return;
++    last.next=now+650;
++    message(last.round?"OCR "+last.score+" % · "+last.advice:"Bild 1 · Text erkennen …","",last.score||0);
++   }
++   const canvas=document.createElement("canvas"),W=video.videoWidth,H=video.videoHeight;
++   const [x,y,w,h]=rect,px=Math.max(0,x-.022),py=Math.max(0,y-.022);
++   canvas.width=Math.round(W*(Math.min(1,x+w+.022)-px));
++   canvas.height=Math.round(H*(Math.min(1,y+h+.022)-py));
++   canvas.getContext("2d").drawImage(video,-Math.round(px*W),-Math.round(py*H));
++   const blob=await new Promise(ok=>canvas.toBlob(ok,"image/jpeg",.92));
++   canvas.width=canvas.height=1;
++   if(id!==epoch||!visible())return;
++   if(!blob||blob.size>16*1024*1024)throw Error("Bild zu groß · Auflösung reduzieren");
++   const file=new File([blob],"Scan-"+new Date().toISOString().replace(/[:.]/g,"-")+".jpg",{type:blob.type});
++   if(multi())void compare(id,last,file,signature);
++   else commit({signature,file});
++  }catch(e){stop();note.textContent=e.message||"Aufnahme unterbrochen."}
++  finally{if(id===epoch&&stream)timer=setTimeout(()=>tick(id),180)}
++ }
++ async function start(index=-1){
++  if(!visible()||stream||saving||requesting)return;
++  const id=++epoch;requesting=true;replacing=index;review=false;holdUntil=0;previousTime=-1;render();
++  message("Kamera wird geöffnet …");note.textContent=index>=0?"Seite "+(index+1)+" neu aufnehmen.":"Das Bild bleibt bis zur Bestätigung auf diesem Gerät.";
++  try{
++   const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:2560},height:{ideal:1920}},audio:false});
++   if(id!==epoch||!visible()){next.getTracks().forEach(t=>t.stop());if(id===epoch)stop();return}
++   stream=next;stream.getVideoTracks()[0].onended=()=>{if(id===epoch)stop()};
++   video.srcObject=stream;await video.play();
++   if(id!==epoch)return;
++   requesting=false;render();if(multi())getWorker().catch(()=>{});tick(id);
++  }catch{if(id===epoch){stop();note.textContent="Kamera nicht erreichbar. Kamerafreigabe prüfen oder Dokumentenerkennung öffnen."}}
++ }
++ el("start").onclick=()=>start();el("stop").onclick=el("review").onclick=()=>{stop();note.textContent=pages.length?"Reihenfolge und Lesbarkeit prüfen. Tippe auf eine Seite zum Bearbeiten.":"Kamera gestoppt.";};
++ el("replace").onclick=()=>start(selected);
++ el("delete").onclick=()=>{
++  URL.revokeObjectURL(pages.splice(selected,1)[0].url);
++  selected=Math.max(0,Math.min(selected,pages.length-1));render();
++ };
++ function move(dir){const next=selected+dir;[pages[selected],pages[next]]=[pages[next],pages[selected]];selected=next;render()}
++ el("left").onclick=()=>move(-1);el("right").onclick=()=>move(1);
++ el("send").onclick=async()=>{
++  if(!review||saving||!pages.length)return;
++  saving=true;render();note.textContent="Serie wird auf dem Gerät gesichert …";
++  try{
++   const files=pages.map(p=>p.file);
++   await submit(mode.value==="each"?files.map(f=>[f]):[files]);
++   pages.forEach(p=>URL.revokeObjectURL(p.url));pages.length=0;selected=0;review=false;
++   note.textContent="Zur Übertragung vorgemerkt. Den Importbeleg findest du unter Dokumentenerkennung → Ablage.";
++  }catch(e){note.textContent=e.message||"Bitte erneut versuchen. Seiten bleiben erhalten."}
++  finally{saving=false;render()}
++ };
++ window.addEventListener("pagehide",stop);
++ document.addEventListener("visibilitychange",()=>{if(document.hidden)stop()});
++ render();
++ return {stop,get drafts(){return !!(pages.length||stream||requesting||saving)}};
++};
+diff --git a/frontend/second-brain/index.html b/frontend/second-brain/index.html
+index 8dd7755..76dc979 100644
+--- a/frontend/second-brain/index.html
++++ b/frontend/second-brain/index.html
+@@ -1,5 +1,25 @@
+ <!DOCTYPE html>
+-<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><main hidden><section id="scanner-panel"><div id="docBar"><button class="main" id="open">Eigene Datei öffnen</button><input accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" hidden="" id="capture" multiple="" type="file"/><span id="docHint">Privat · Original unverändert</span><span id="currentDoc">Noch kein Dokument</span><button id="storage-shortcut">Ans Second Brain</button><button class="" id="camera-start">Kamera starten</button><button class="" disabled="" id="camera-stop">Kamera stoppen</button><button class="" disabled="" id="camera-switch">Front / Rückseite</button><button class="main" disabled="" id="camera-snapshot">● Foto aufnehmen</button><button class="" disabled="" id="camera-retake">Letztes Foto neu aufnehmen</button><button hidden="" id="add-page">Ausgewählte Seite(n) hinzufügen</button><small id="camera-resolution">Originalauflösung nach Kamerastart sichtbar</small></div><div id="camera-status" role="status">Bereit. Die Kamera bleibt aus, bis du sie startest.</div><div id="work">
++<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><section id="series" hidden aria-label="Live-Scan">
++ <div class="batch-head"><strong id="batch-count">0 Seiten</strong><select id="batch-mode" aria-label="Dokumentaufteilung"><option value="all">Ein mehrseitiges Dokument</option><option value="each">Ein Dokument pro Blatt</option></select></div>
++ <div id="batch-quality"><select aria-label="Erkennung" id="batch-engine"><option value="multi">Mehrfachaufnahme</option><option value="fast">Schnell · Einzelbild</option></select><select id="batch-target" aria-label="Ziel für OCR-Konfidenz"><option value="85">Ziel 85 %</option><option value="90">Ziel 90 %</option><option value="95">Ziel 95 %</option><option value="75">Ziel 75 %</option></select></div>
++ <div id="viewfinder">
++  <video id="batch-video" autoplay muted playsinline hidden></video>
++  <div id="batch-help"><svg width="62" height="62" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 20V6h14m28 0h14v14M4 44v14h14m28 0h14V44M17 25V14h30v11m0 14v11H17V39M8 32h48"/></svg>
++  <h2>Blatt für Blatt</h2>Lege das Papier auf eine dunkle Fläche. Halte alle vier Ecken im Bild und das Handy kurz ruhig. Wechsle das Blatt nach dem grünen Haken.</div>
++  <div id="batch-hint" hidden role="status"></div>
++  <progress id="batch-progress" max="100" value="0" hidden></progress>
++ </div>
++ <div class="batch-actions"><button class="main" id="batch-start">Live-Scan starten</button><button id="batch-stop" hidden>Serie beenden &amp; prüfen</button><button id="batch-review" hidden>Prüfen</button></div>
++ <p id="batch-note" role="status">Die Kamera bleibt auf diesem Gerät. Nur bestätigte Seiten werden übertragen.</p>
++ <div id="batch-pages" aria-label="Seiten in Aufnahmereihenfolge"></div>
++ <div id="batch-edit" hidden>
++  <details id="batch-read"><summary id="batch-score"></summary><pre id="batch-text"></pre></details>
++  <div class="batch-actions"><button id="batch-left">← Früher</button><button id="batch-replace">Neu scannen</button><button id="batch-right">Später →</button><button id="batch-delete">Entfernen</button></div>
++  <img id="batch-preview" alt="Gewählte Seite zur Prüfung"/>
++  <button class="main" id="batch-send">Geprüft · ans Second Brain senden</button>
++ </div>
++ <small>Bis zu 10 Seiten · 16 MB pro Dokument. Vor dem Senden bleiben die Seiten nur in dieser Ansicht. Beim Neuladen gehen sie verloren.</small>
++</section><main hidden><section id="scanner-panel"><div id="docBar"><button class="main" id="open">Eigene Datei öffnen</button><input accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" hidden="" id="capture" multiple="" type="file"/><span id="docHint">Privat · Original unverändert</span><span id="currentDoc">Noch kein Dokument</span><button id="storage-shortcut">Ans Second Brain</button><button class="" id="camera-start">Kamera starten</button><button class="" disabled="" id="camera-stop">Kamera stoppen</button><button class="" disabled="" id="camera-switch">Front / Rückseite</button><button class="main" disabled="" id="camera-snapshot">● Foto aufnehmen</button><button class="" disabled="" id="camera-retake">Letztes Foto neu aufnehmen</button><button hidden="" id="add-page">Ausgewählte Seite(n) hinzufügen</button><small id="camera-resolution">Originalauflösung nach Kamerastart sichtbar</small></div><div id="camera-status" role="status">Bereit. Die Kamera bleibt aus, bis du sie startest.</div><div id="work">
+ <article id="adjustments">
+ <div class="blockTitle"><b><i>1</i> Bild anpassen</b><button id="clean" title="Alle Bildregler zurücksetzen">Reset</button></div>
+ <label>Winkel <output id="deg"></output><input id="tilt" max="15" min="-15" step=".1" type="range" value="0"/></label>
 diff --git a/frontend/second-brain/release.json b/frontend/second-brain/release.json
-index 7e60a8d..35b8483 100644
+index 7e60a8d..6ae2bf3 100644
 --- a/frontend/second-brain/release.json
 +++ b/frontend/second-brain/release.json
 @@ -1 +1 @@
 -{"version": 12, "label": "Meet-Beleglabor"}
 \ No newline at end of file
-+{"version":13,"label":"Dokumentenerkennung"}
++{"version":14,"label":"Live-Scan"}
+diff --git a/frontend/second-brain/style.css b/frontend/second-brain/style.css
+index 8964cd7..845afbf 100644
+--- a/frontend/second-brain/style.css
++++ b/frontend/second-brain/style.css
+@@ -191,3 +191,41 @@ html{color-scheme:dark}body{font:16px/1.45 system-ui,sans-serif}main{max-width:1
+ #readout .overlay-region-button.confidence-high{border-color:#00865f}#readout .overlay-region-button.confidence-medium{border-color:#b77700}#readout .overlay-region-button.confidence-low{border-color:#c73327}#readout .overlay-region-button.confidence-high strong{color:#75edcd}#readout .overlay-region-button.confidence-medium strong{color:#ffce85}#readout .overlay-region-button.confidence-low strong{color:#ff8b87}#readout .overlay-region-button.confidence-none{border-color:#8296a8}#geometry-legend small{display:block;color:var(--muted);font-size:.76rem}#camera-resolution,#camera-status{font-size:.75rem;color:var(--muted);margin:0}#page-remove{font-size:12px}#page .overlay-surface{max-width:none}#page .overlay-original.scan-preview{max-height:none;object-fit:initial}
+
+ .private-preview img{max-width:100%;height:auto;display:block;margin:.5rem auto}#private-detail{margin-top:1rem}#document-filter{flex:1;min-width:9rem}#documents-panel .quote{white-space:pre-wrap;overflow-wrap:anywhere}
++
++body.series-on> :is(nav,main,footer,#workspace-status){display:none!important}
++#series{max-width:760px;margin:auto;padding:.75rem;line-height:1.4}
++#series [hidden],#series[hidden]{display:none!important}
++#series small,#batch-note{color:var(--muted);font-size:.88rem}
++#batch-note{margin:.65rem 0}
++#series .batch-head,#series .batch-actions,#batch-pages{display:flex;align-items:center;gap:.45rem;justify-content:space-between;margin-bottom:.6rem;flex-wrap:wrap}
++#series .batch-head select{min-width:0;flex:1;max-width:18rem;padding:.45rem}
++#viewfinder{position:relative;background:#08121b;border:1px solid #33586a;border-radius:20px;overflow:hidden;margin-bottom:.7rem;display:grid;place-items:center}
++#batch-help{padding:2rem 1rem;max-width:26rem;text-align:center;color:#bcd3de}
++#batch-help svg,#batch-help h2{color:var(--mint);margin:.3rem 0}
++#batch-video{display:block;width:100%;height:57dvh;object-fit:contain}
++#batch-hint{position:absolute;bottom:1.15rem;left:5%;width:90%;padding:.68rem;background:#08121bf2;text-align:center;border-radius:12px;color:#fff;font-weight:650;font-size:.94rem}
++#batch-hint[data-kind=bad]{background:#611e32ed}
++#batch-hint[data-kind=ok]{background:#02594bf5;color:#cefff3}
++#batch-progress{position:absolute;bottom:0;left:0;width:100%;height:.5rem;accent-color:var(--mint)}
++#series button{flex:1;min-height:44px;padding:.55rem .65rem}
++#batch-pages{justify-content:flex-start;overflow:auto;flex-wrap:nowrap}
++#batch-pages button{padding:.2rem;flex:0 0 64px;font-size:.77rem}
++#batch-pages img{width:100%;height:65px;object-fit:contain;display:block}
++#batch-preview{display:block;width:100%;max-height:55dvh;object-fit:contain;background:#08121b}
++#batch-send{width:100%;margin:.6rem 0;position:sticky;bottom:.4rem}
++
++#series .batch-head select{font-size:.82rem}
++#series #batch-edit .batch-actions{display:grid;grid-template-columns:1fr 1fr}
++#batch-preview{max-height:37dvh}
++#batch-video{height:clamp(180px,58dvh,630px)}
++#batch-hint{top:.75rem;bottom:auto}
++#batch-note{font-size:.82rem}
++@media(max-height:500px){#batch-video{height:48dvh}#batch-help{padding:.5rem}#batch-help svg{display:none}}
++
++#batch-quality{display:flex;gap:.45rem;margin-bottom:.6rem}
++#batch-quality select{min-width:0;padding:.4rem;font-size:.81rem}
++#batch-engine{flex:1}
++#batch-read{margin-bottom:.55rem;font-size:.9rem;color:var(--mint)}
++#batch-text{color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto}
++#batch-video{height:clamp(170px,52dvh,610px)}
++#batch-preview{max-height:31dvh}
 diff --git a/frontend/second-brain/sw.js b/frontend/second-brain/sw.js
-index d4a66d5..034fbe7 100644
+index d4a66d5..931ccec 100644
 --- a/frontend/second-brain/sw.js
 +++ b/frontend/second-brain/sw.js
 @@ -1 +1 @@
 -const C="sb-meet-static-v12";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 \ No newline at end of file
-+const C="sb-meet-static-v13";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
++const C="sb-meet-static-v14";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 \ No newline at end of file
 diff --git a/frontend/src/app/features/machine/machine-avatar-artwork.ts b/frontend/src/app/features/machine/machine-avatar-artwork.ts
 index 907709e..33567ea 100644
@@ -405,28 +807,42 @@ index f21e570..e560905 100644
    readonly hasReply = chatReplyReference;
    readonly roomLink = codecompassRoomLink;
 diff --git a/frontend/src/app/shared/second-brain-launcher.component.ts b/frontend/src/app/shared/second-brain-launcher.component.ts
-index 73320c5..6562723 100644
+index 73320c5..b78dc0b 100644
 --- a/frontend/src/app/shared/second-brain-launcher.component.ts
 +++ b/frontend/src/app/shared/second-brain-launcher.component.ts
-@@ -26,9 +26,24 @@ export function privateEmbeddedUrl(raw:string):string|null{
-   template:`<section class="sb" aria-label="Privates Second Brain">
-     <p class="eyebrow">Persönlicher Wissensspeicher</p>
-     <h1>Second Brain</h1>
+@@ -1,4 +1,4 @@
+-import {ChangeDetectionStrategy,Component,effect,input,signal,computed,inject,untracked} from "@angular/core";
++import {HostListener,ChangeDetectionStrategy,Component,effect,input,signal,computed,inject,untracked} from "@angular/core";
+ import {DomSanitizer} from "@angular/platform-browser";
+ import type {RoomSummary} from "../rooms/room-directory.service";
+ import {OidcAuthService} from "../auth/oidc-auth.service";
+@@ -23,12 +23,29 @@ export function privateEmbeddedUrl(raw:string):string|null{
+ }
+
+ @Component({selector:"app-second-brain-launcher",standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,
+-  template:`<section class="sb" aria-label="Privates Second Brain">
+-    <p class="eyebrow">Persönlicher Wissensspeicher</p>
+-    <h1>Second Brain</h1>
 -    <p>Dokumente, Briefe und deine drei Agenten direkt in Meet nutzen. Die Verbindung bleibt persönlich, auch wenn du jemanden in deinen Raum einlädst.</p>
 -    <div class="card">
 -      <h2>Raum und Verbindung wählen</h2>
++  template:`<section class="sb" [class.series-view]="tab()==='live'" aria-label="Privates Second Brain">
++
++    @if(tab()==="live"){
++      <div class="live-head"><strong>Second Brain · Live-Scan</strong><button type="button" (click)="selectTab('scan')">Schließen ×</button></div>
++    }@else{<h1>Second Brain</h1>}
 +    <nav class="tabs" aria-label="Second Brain">
 +      @for(item of tabs;track item.id){
 +        <button type="button" [attr.aria-pressed]="tab()===item.id" (click)="selectTab(item.id)">{{item.title}}</button>
 +      }
 +    </nav>
-+    @if(tab()==="scan"){
-+      <div class="summary">
++    @if(tab()!=="config"){
++      <div class="summary" [hidden]="tab()==='live'">
 +        <strong>{{selectedRoom()?.title || "Kein Raum gewählt"}}</strong>
 +        <span>{{agent() || "Regeln"}} · {{vision()?"OCR + Vision bei Bedarf":"Nur OCR"}}</span>
 +        <button type="button" (click)="selectTab('config')">Einstellungen</button>
 +      </div>
-+      @if(!selectedRoom() || !relayConnected() || !meetFrame()){
++      @if(!selectedRoom() || (!relayConnected() && tab()==="scan") || !meetFrame()){
 +        <p aria-live="polite">{{selectedRoom()?relayNotice():"Wähle in der Konfiguration deinen privaten Raum."}}</p>
 +        <button type="button" (click)="selectTab('config')">Zur Konfiguration</button>
 +      }
@@ -436,7 +852,7 @@ index 73320c5..6562723 100644
        <label for="sb-room">Dein eigener privater Raum</label>
        <select id="sb-room" [value]="selectedRoomId()" (change)="chooseRoom($any($event.target).value)">
          <option value="">Raum auswählen</option>
-@@ -36,10 +51,21 @@ export function privateEmbeddedUrl(raw:string):string|null{
+@@ -36,10 +53,21 @@ export function privateEmbeddedUrl(raw:string):string|null{
        </select>
        @if(!privateRooms().length){<p>Erstelle unter „Räume“ zuerst deinen eigenen privaten Raum. Eingeladene und öffentliche Räume erhalten keinen Zugriff auf deine private Ablage.</p>}
        @if(selectedRoom()){
@@ -461,7 +877,7 @@ index 73320c5..6562723 100644
            <p aria-live="polite">{{relayNotice()}}</p>
            @if(relayAgents().length){<section aria-label="Gekoppelte Schlangen"><h3>Gekoppelte Schlangen</h3><p>Persönliche Second-Brain-Verbindungen. Keine Call- oder Pair-Teilnehmer und keine zusätzlichen Dokumentfreigaben.</p>
              @for(agent of relayAgents();track agent.role){<div class="actions"><strong>{{agent.role}}</strong><span> {{agent.state==="framework-online"?"zugeordnet · Framework online":"zugeordnet · Framework offline"}}</span><button type="button" [disabled]="relayBusy()" (click)="unlinkAgent(agent.role)">Zuordnung lösen</button></div>}
-@@ -49,8 +75,7 @@ export function privateEmbeddedUrl(raw:string):string|null{
+@@ -49,8 +77,7 @@ export function privateEmbeddedUrl(raw:string):string|null{
                @if(!relayConnected()){<button type="button" (click)="createEnrollment()" [disabled]="relayBusy()">Framework koppeln</button>}
                @else{<button type="button" (click)="revokeRelay()" [disabled]="relayBusy()">Framework entkoppeln</button>}
                <button type="button" (click)="refreshRelay()" [disabled]="relayBusy()">Verbindung aktualisieren</button>
@@ -471,18 +887,18 @@ index 73320c5..6562723 100644
              </div>
              @if(relayCode()){
                <label for="sb-enrollment">Einmaliger Kopplungscode (10 Minuten)</label>
-@@ -80,8 +105,8 @@ export function privateEmbeddedUrl(raw:string):string|null{
+@@ -80,8 +107,8 @@ export function privateEmbeddedUrl(raw:string):string|null{
        }
      </div>
      @if(meetFrame();as source){
 -      <section class="embedded" aria-label="Meet Beleglabor">
 -        <iframe title="Meet Second-Brain-Beleglabor" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" allow="camera"></iframe>
-+      <section [hidden]="tab()!=='scan'" class="embedded" aria-label="Meet Beleglabor">
++      <section [hidden]="tab()==='config'" class="embedded" aria-label="Meet Beleglabor">
 +        <iframe id="sb-scanner" title="Meet Second-Brain-Beleglabor" [src]="source" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" allow="camera"></iframe>
          <small>Diese First-Party-Ansicht wird von Meet bereitgestellt. Dokumente gehen ausschließlich als Chiffretext durch den Relay-Dienst; Kamera erst nach deinem Klick.</small>
        </section>
      }
-@@ -91,7 +116,7 @@ export function privateEmbeddedUrl(raw:string):string|null{
+@@ -91,7 +118,7 @@ export function privateEmbeddedUrl(raw:string):string|null{
          <small aria-live="polite">{{networkNotice()}}</small><small>Falls die Dokumentenansicht leer bleibt: Tailscale verbinden. Im Browser bei webrtc.ananta.de über die Website-Informationen / Website-Einstellungen den Zugriff aufs lokale Netzwerk erlauben (falls angeboten), dann die Dokumentenansicht schließen und erneut öffnen. Die Erlaubnis wird nie automatisch erteilt. Alternativ nutze die separate Briefkamera. Meet kann deine Dokumente im eingebetteten Fenster weder lesen noch weitergeben.</small>
        </section>
      }
@@ -491,28 +907,36 @@ index 73320c5..6562723 100644
        <h2>Am Framework / Windows</h2><p>Lokale Briefablage, OCR, Suche und Quellen.</p>
        <a class="action" href="http://127.0.0.1:17696/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Lokales Second Brain öffnen ↗</a>
        <h2>Auf Android / Tailscale</h2><p>Nur die eigene private HTTPS-Adresse im Tailnet verwenden, keine öffentliche Funnel-Freigabe.</p>
-@@ -105,9 +130,39 @@ export function privateEmbeddedUrl(raw:string):string|null{
+@@ -105,9 +132,47 @@ export function privateEmbeddedUrl(raw:string):string|null{
      </details>
      <p class="notice">Meet speichert die Verbindung pro privatem Raum und Konto. Die Dokumentinhalte sind während der Relay-Übertragung Ende-zu-Ende verschlüsselt, nie Teil eines Raumchats oder Pair. Scan-Warteschlangen bleiben nach Konto und Raum getrennt auf diesem Browser, bis das Framework den signierten Importbeleg bestätigt.</p>
    </section>`,
 -  styles:[`.sb{width:min(100%,1150px);margin:1rem auto;padding:1rem;box-sizing:border-box;overflow-wrap:anywhere;min-width:0}.sb h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:.3rem 0}.sb h2{font-size:1.15rem;margin:.5rem 0}.card{padding:1rem;margin:1rem 0;border:1px solid currentColor;border-radius:.75rem}.sb input,.sb select{box-sizing:border-box;width:100%;margin:.5rem 0;min-height:44px;padding:.65rem;border-radius:.5rem;font:inherit;color:inherit;background:inherit}.actions{display:flex;flex-wrap:wrap;gap:.5rem}.sb button,.action{display:inline-flex;align-items:center;min-height:44px;border:1px solid currentColor;padding:.55rem .8rem;border-radius:.5rem;font:inherit;color:inherit;background:transparent;vertical-align:middle}.sb button:disabled{opacity:.5}.sb small{display:block;line-height:1.5}.notice{font-size:.92rem;line-height:1.55}.eyebrow{text-transform:uppercase;letter-spacing:.08em}.embedded{min-width:0}.embedded iframe{display:block;width:100%;min-height:70vh;height:clamp(600px,80vh,1000px);border:1px solid currentColor;border-radius:.5rem;box-sizing:border-box}.sb summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.sb button.primary{font-weight:700}`]
-+  styles:[`.sb [hidden]{display:none!important}.sb .tabs{display:flex;gap:.35rem;overflow:auto;padding:.3rem 0}.sb .tabs button{border:0;white-space:nowrap;cursor:pointer;font-size:clamp(.79rem,3vw,1rem);padding:.55rem .65rem}.sb .tabs button[aria-pressed=true]{background:#86e7c2;color:#07352d;font-weight:700}.summary,.check{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin:.65rem 0}.summary span{font-size:.88rem}.summary button{margin-left:auto}.sb .check input{width:1.3rem;accent-color:#159575}.settings{padding:.8rem;background:#3da68e17;border-radius:.8rem}.sb .embedded iframe{height:82dvh;border:0}.sb{width:min(100%,1150px);margin:1rem auto;padding:1rem;box-sizing:border-box;overflow-wrap:anywhere;min-width:0}.sb h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:.3rem 0}.sb h2{font-size:1.15rem;margin:.5rem 0}.card{padding:1rem;margin:1rem 0;border:1px solid currentColor;border-radius:.75rem}.sb input,.sb select{box-sizing:border-box;width:100%;margin:.5rem 0;min-height:44px;padding:.65rem;border-radius:.5rem;font:inherit;color:inherit;background:inherit}.actions{display:flex;flex-wrap:wrap;gap:.5rem}.sb button,.action{display:inline-flex;align-items:center;min-height:44px;border:1px solid currentColor;padding:.55rem .8rem;border-radius:.5rem;font:inherit;color:inherit;background:transparent;vertical-align:middle}.sb button:disabled{opacity:.5}.sb small{display:block;line-height:1.5}.notice{font-size:.92rem;line-height:1.55}.eyebrow{text-transform:uppercase;letter-spacing:.08em}.embedded{min-width:0}.embedded iframe{display:block;width:100%;min-height:70vh;height:clamp(600px,80vh,1000px);border:1px solid currentColor;border-radius:.5rem;box-sizing:border-box}.sb summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.sb button.primary{font-weight:700}`]
++  styles:[`.live-head{display:flex;align-items:center;justify-content:space-between;font-size:.95rem}.sb .live-head button{border:0;font-size:.85rem}section.sb.series-view{position:fixed;inset:0;z-index:5000;background:#0c1823;color:#f4f8fa;margin:0 auto;width:100%;max-width:none;padding:.35rem max(.5rem,calc(50vw - 420px));padding-top:max(.35rem,env(safe-area-inset-top));display:flex;flex-direction:column;height:100dvh;overflow:auto}.sb.series-view .embedded{flex:1;min-height:0}.sb.series-view .embedded iframe{height:100%;min-height:0}.series-view .embedded small,.series-view .notice{display:none}.sb.series-view .tabs{flex-shrink:0}@media(max-width:600px){section.sb{padding:.35rem;margin:0 auto}.sb nav.tabs button{font-size:.77rem;padding:.4rem .35rem}.sb .summary{font-size:.85rem;gap:.3rem}.sb .summary button{display:none}.sb h1{font-size:1.28rem}}.sb [hidden]{display:none!important}.sb .tabs{display:flex;gap:.25rem;flex-wrap:wrap;overflow:auto;padding:.3rem 0}.sb .tabs button{border:0;white-space:nowrap;cursor:pointer;font-size:clamp(.79rem,3vw,1rem);padding:.55rem .65rem}.sb .tabs button[aria-pressed=true]{background:#86e7c2;color:#07352d;font-weight:700}.summary,.check{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin:.65rem 0}.summary span{font-size:.88rem}.summary button{margin-left:auto}.sb .check input{width:1.3rem;accent-color:#159575}.settings{padding:.8rem;background:#3da68e17;border-radius:.8rem}.sb .embedded iframe{height:82dvh;border:0}.sb{width:min(100%,1150px);margin:1rem auto;padding:1rem;box-sizing:border-box;overflow-wrap:anywhere;min-width:0}.sb h1{font-size:clamp(1.7rem,4vw,2.4rem);margin:.3rem 0}.sb h2{font-size:1.15rem;margin:.5rem 0}.card{padding:1rem;margin:1rem 0;border:1px solid currentColor;border-radius:.75rem}.sb input,.sb select{box-sizing:border-box;width:100%;margin:.5rem 0;min-height:44px;padding:.65rem;border-radius:.5rem;font:inherit;color:inherit;background:inherit}.actions{display:flex;flex-wrap:wrap;gap:.5rem}.sb button,.action{display:inline-flex;align-items:center;min-height:44px;border:1px solid currentColor;padding:.55rem .8rem;border-radius:.5rem;font:inherit;color:inherit;background:transparent;vertical-align:middle}.sb button:disabled{opacity:.5}.sb small{display:block;line-height:1.5}.notice{font-size:.92rem;line-height:1.55}.eyebrow{text-transform:uppercase;letter-spacing:.08em}.embedded{min-width:0}.embedded iframe{display:block;width:100%;min-height:70vh;height:clamp(600px,80vh,1000px);border:1px solid currentColor;border-radius:.5rem;box-sizing:border-box}.sb summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.sb button.primary{font-weight:700}`]
  })
  export class SecondBrainLauncherComponent{
-+  readonly tabs=[{id:"scan",title:"Dokumentenerkennung"},{id:"config",title:"Konfiguration"}] as const;
-+  readonly tab=signal<"scan"|"config">("scan");
++  readonly tabs=[{id:"scan",title:"Dokumentenerkennung"},{id:"live",title:"Live-Scan"},{id:"config",title:"Konfiguration"}] as const;
++  readonly tab=signal<"scan"|"live"|"config">("scan");
 +  readonly agent=signal("");
 +  readonly vision=signal(true);
 +  readonly scanNote=signal("");
 +  private scanKey="";
-+  selectTab(id:"scan"|"config"){
++  @HostListener("window:message",["$event"])
++  onScannerReady(event:MessageEvent){
++    const target=(document.getElementById("sb-scanner") as HTMLIFrameElement|null)?.contentWindow;
++    if(target&&event.origin===location.origin&&event.source===target&&event.data==="sb-ready")this.syncScanner();
++  }
++  private syncScanner(){
++    (document.getElementById("sb-scanner") as HTMLIFrameElement|null)?.contentWindow?.postMessage("sb-tab-"+this.tab(),location.origin);
++  }
++  selectTab(id:"scan"|"live"|"config"){
 +    if(id==="config"){
 +      (document.getElementById("sb-scanner") as HTMLIFrameElement|null)?.contentWindow?.postMessage("sb-pause-camera",location.origin);
 +    }else{
 +      this.hide();
 +      if(!this.meetFrame())this.openMeetFrame();
 +    }
-+    this.tab.set(id);
++    this.tab.set(id);this.syncScanner();
 +  }
 +  setScan(agent:string,vision:boolean){
 +    if(!this.scanKey)return;
@@ -532,7 +956,7 @@ index 73320c5..6562723 100644
    readonly identityKey=input.required<string>();
    readonly rooms=input<readonly RoomSummary[]>([]);
    readonly preferredRoomId=input("");
-@@ -174,14 +229,14 @@ export class SecondBrainLauncherComponent{
+@@ -174,14 +239,14 @@ export class SecondBrainLauncherComponent{
          const selected=this.selectedRoomId();
          let next=valid(selected)?selected:"";
          if(preferred!==this.seenPreferred&&valid(preferred))next=preferred;
@@ -549,12 +973,12 @@ index 73320c5..6562723 100644
      const raw=room?this.read(this.roomKey(room)):null;
      const bound=raw&&privateEmbeddedUrl(raw)?privateCaptureUrl(raw):null;
      this.binding.set(bound);this.roomInput.set(bound||"");this.roomNote.set("");
-@@ -208,7 +263,7 @@ export class SecondBrainLauncherComponent{
+@@ -208,7 +273,7 @@ export class SecondBrainLauncherComponent{
      }catch{if(this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId)this.relayNotice.set("Verbindung gerade nicht erreichbar.");return null}
      finally{if(this.identityKey()===identity&&this.selectedRoom()?.roomId===room.roomId)this.relayBusy.set(false)}
    }
 -  async refreshRelay(){const result=await this.relayRequest("connection");if(result){this.relayAvailable.set(true);this.relayConnected.set(result.connected===true);this.relayAgents.set(Array.isArray(result.agents)?result.agents.filter((a:{role?:string;state?:string})=>["Ananta","Infinity","Luna"].includes(a.role||"")&&["framework-online","assigned"].includes(a.state||"")):[]);if(result.connected)this.relayCode.set("");this.relayNotice.set(result.connected?(result.online?"Framework verbunden.":"Framework gekoppelt, gerade offline. Scans können lokal vorgemerkt werden."):"Noch kein Framework gekoppelt. Beleglabor kann trotzdem zum Scannen geöffnet werden.");}}
-+  async refreshRelay(){const result=await this.relayRequest("connection");if(result){this.relayAvailable.set(true);this.relayConnected.set(result.connected===true);this.relayAgents.set(Array.isArray(result.agents)?result.agents.filter((a:{role?:string;state?:string})=>["Ananta","Infinity","Luna"].includes(a.role||"")&&["framework-online","assigned"].includes(a.state||"")):[]);this.readScan(result.scope);if(this.tab()==="scan"&&!this.meetFrame())this.openMeetFrame();if(result.connected)this.relayCode.set("");this.relayNotice.set(result.connected?(result.online?"Framework verbunden.":"Framework gekoppelt, gerade offline. Scans können lokal vorgemerkt werden."):"Noch kein Framework gekoppelt. Beleglabor kann trotzdem zum Scannen geöffnet werden.");}}
++  async refreshRelay(){const result=await this.relayRequest("connection");if(result){this.relayAvailable.set(true);this.relayConnected.set(result.connected===true);this.relayAgents.set(Array.isArray(result.agents)?result.agents.filter((a:{role?:string;state?:string})=>["Ananta","Infinity","Luna"].includes(a.role||"")&&["framework-online","assigned"].includes(a.state||"")):[]);this.readScan(result.scope);if(this.tab()!=="config"&&!this.meetFrame())this.openMeetFrame();if(result.connected)this.relayCode.set("");this.relayNotice.set(result.connected?(result.online?"Framework verbunden.":"Framework gekoppelt, gerade offline. Scans können lokal vorgemerkt werden."):"Noch kein Framework gekoppelt. Beleglabor kann trotzdem zum Scannen geöffnet werden.");}}
    async unlinkAgent(role:string){if(!["Ananta","Infinity","Luna"].includes(role)||!confirm("Zuordnung dieser Schlange zum Raum lösen? Eine automatisch eingerichtete Framework-Verbindung wird nur entfernt, wenn keine weitere Schlange sie benötigt."))return;const result=await this.relayRequest("agents",{role,action:"unlink"});if(result){await this.refreshRelay()}}
    async createEnrollment(){const result=await this.relayRequest("enrollment",{});if(result&&typeof result.code==="string")this.relayCode.set(result.code)}
    async revokeRelay(){if(!confirm("Diese private Framework-Kopplung entfernen? Deine bereits gespeicherten Scans bleiben auf diesem Browser."))return;const result=await this.relayRequest("disconnect",{});if(result){this.closeMeetFrame();await this.refreshRelay()}}
@@ -673,10 +1097,19 @@ index f8520f8..779569b 100644
        try { configure(sender); }
        catch (error) { this.release(pc, sender); throw error; }
 diff --git a/test/second-brain-meet-scanner.browser.test.js b/test/second-brain-meet-scanner.browser.test.js
-index 5b15147..0bd94c0 100644
+index 5b15147..71875e0 100644
 --- a/test/second-brain-meet-scanner.browser.test.js
 +++ b/test/second-brain-meet-scanner.browser.test.js
-@@ -46,15 +46,16 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
+@@ -13,7 +13,7 @@ import {createAppServer} from "../src/server.js";
+ const letters=process.env.SB_LETTERS_REPO||path.join(os.homedir(),"Projekte/Ananta/second-brain-pilot/letters");
+ const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ async function freePort(){const server=net.createServer();await new Promise(r=>server.listen(0,"127.0.0.1",r));const p=server.address().port;await new Promise(r=>server.close(r));return p}
+-test("Meet scanner without Tailnet: owner pairing, offline queue, genuine browser OCR and encrypted Python bridge import", {timeout:180000},async t=>{
++for (const liveMode of [false,true]) test("Meet scanner without Tailnet: pairing, offline queue, encrypted import · "+(liveMode?"live series":"browser OCR"), {timeout:180000},async t=>{
+   const temp=await fs.mkdtemp(path.join(os.tmpdir(),"meet-sb-live-test-")),vault=path.join(temp,"vault"),port=await freePort();
+   const env={...process.env,SB_VAULT:vault,SB_CLOUD:path.join(temp,"cloud"),SB_PORT:String(port)};
+   const child=spawn("python3",[path.join(letters,"app.py")],{env,stdio:["ignore","ignore","ignore"]});
+@@ -46,15 +46,67 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
    p.on("pageerror",e=>errors.push(String(e)));
    p.on("request",r=>{if(!r.url().startsWith(origin)&&!r.url().startsWith("blob:"))external.push(new URL(r.url()).origin);if(r.url().includes("/api/second-brain/")&&r.postData()?.includes("Musterverein"))leaks.push("plaintext")});
    await p.goto(origin+"/?section=second-brain");await p.getByRole("heading",{name:"Privates Second Brain",exact:true}).waitFor();await p.evaluate(token=>sessionStorage.setItem("webrtc.oidc.access-token",token),a);await p.reload();
@@ -686,16 +1119,67 @@ index 5b15147..0bd94c0 100644
 +  const openButton=p.getByRole("button",{name:"Dokumentenerkennung",exact:true});await openButton.waitFor();await p.locator("#sb-agent").waitFor();await p.locator(".check input").uncheck();await p.locator(".check input").check();
    await openButton.click();const frame=p.frameLocator('iframe[title="Meet Second-Brain-Beleglabor"]');
    await frame.locator("#secure").waitFor();await frame.locator("#camera-start").click();await frame.locator("#camera-snapshot").click();await frame.locator("#camera-retake").waitFor();await frame.locator("#camera-retake").click();await frame.locator("#camera-stop").click();
++  if(liveMode){
++  await p.getByRole("button",{name:"Live-Scan",exact:true}).click();
++  const live=frame.locator("#series");
++  await live.waitFor({timeout:5000});
++  await live.evaluate(()=>{
++    const canvas=document.createElement("canvas");canvas.width=1080;canvas.height=1440;
++    const g=canvas.getContext("2d");
++    window.sheet=0;
++    const draw=()=>{
++      g.fillStyle="#242629";g.fillRect(0,0,1080,1440);
++      if(window.sheet===-1)return;
++      g.fillStyle="white";g.fillRect(102,80,876,1280);
++      g.fillStyle="#141414";g.font="38px sans-serif";
++      g.filter=window.sheet===0?"blur(9px)":"none";
++      const lines=window.sheet===2?["Fortsetzung vom Januar","Betrag 42,00 Euro","Zahlung bis 31.01.2027"]:["Betreff: Rechnung Testprojekt","Absender: Musterverein","Datum: 12.12.2026"];
++      lines.forEach((s,i)=>g.fillText(s,168,(window.sheet===2?342:220)+i*91));
++      g.filter="none";
++    };
++    draw();window.animation=setInterval(draw,75);
++    const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
++    navigator.mediaDevices.getUserMedia=async constraints=>{
++      if(constraints.audio!==false)throw Error("unexpected microphone");
++      const stream=canvas.captureStream(12);window.scanTrack=stream.getVideoTracks()[0];return stream;
++    };
++    window.resetScan=()=>{clearInterval(window.animation);navigator.mediaDevices.getUserMedia=get};
++  });
++  const start=frame.locator("#batch-start"),count=frame.locator("#batch-count");
++  await start.click();
++  const sheet=n=>live.evaluate((_,value)=>{window.sheet=value},n);
++  const checkCount=async n=>{
++    await count.filter({hasText:new RegExp("^"+n+" Seite")}).waitFor({timeout:22000}).catch(async e=>{
++     console.log("Live status",await frame.locator("#batch-hint").textContent(),await frame.locator("#batch-note").textContent(),errors);throw e;
++    });
++  };
++  await wait(2100);await checkCount(0);
++  assert.match(await frame.locator("#batch-hint").textContent(),/schärfer/);
++  await sheet(1);await checkCount(1);await wait(2700);await checkCount(1);
++  await sheet(-1);await wait(650);await sheet(2);await checkCount(2);
++  await frame.locator("#batch-stop").click();
++  assert.equal(await live.evaluate(()=>window.scanTrack.readyState),"ended");
++  assert.equal(await frame.locator("#batch-mode").inputValue(),"all");
++  assert.match(await frame.locator("#batch-score").textContent(),/OCR [0-9]+ % · [2-5] Bilder/);
++  assert.equal(await frame.locator("#queue .card").count(),0);
++  await frame.locator("#batch-left").click();await frame.locator("#batch-right").click();
++  await frame.locator("#batch-send").click();
++  await checkCount(0);
++  await live.evaluate(()=>window.resetScan());
++  await openButton.click();await frame.locator("#nav-storage").click();
++  await frame.locator("#queue").getByText(/noch nicht bestätigt/).waitFor({timeout:15000});
++  }else{
    await frame.locator("#capture").setInputFiles([path.join(temp,"page1.png"),path.join(temp,"page2.png")]);
    await frame.locator("#ocr-status").filter({hasText:/Vor-OCR abgeschlossen/}).waitFor({timeout:60000}).catch(async e=>{console.log("OCR status",await frame.locator("#ocr-status").textContent(),"page errors",errors,"external",external);throw e});
    await frame.locator("#save").click();await frame.locator("#queue").getByText(/noch nicht bestätigt/).waitFor({timeout:15000});
++  }
    assert.equal((await fetch("http://127.0.0.1:"+port+"/api/status",{headers:{"X-SB-Token":(await fs.readFile(path.join(vault,"local-token"),"utf8")).trim()}}).then(r=>r.json())).count,0);
 -  await p.getByRole("button",{name:"Beleglabor schließen"}).click();await p.getByRole("button",{name:"Framework koppeln"}).click();
 +  await settingsTab.click();await p.getByRole("button",{name:"Framework koppeln"}).click();
    const code=p.getByLabel("Einmaliger Kopplungscode (10 Minuten)");await code.waitFor();const secret=await code.inputValue();
    bridge=spawn("python3",[path.join(letters,"meet_bridge/test_driver.py"),origin,String(port),vault],{stdio:["pipe","ignore","ignore"]});bridge.stdin.end(secret+"\n");
    for(let i=0;i<20;i++){await p.getByRole("button",{name:"Verbindung aktualisieren"}).click();if(await p.getByText("Framework verbunden.",{exact:true}).count())break;await wait(500)}
-@@ -67,9 +68,9 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
+@@ -67,9 +119,9 @@ for i,lines in enumerate([["Absender: Musterverein Test","Datum: 12.12.2026","Be
    await frame.locator("#private-detail .private-preview img").waitFor({timeout:20000});await frame.getByRole("button",{name:"Seite 2",exact:true}).click();await frame.locator("img[alt=\"Original Seite 2\"]").waitFor({timeout:20000});
    const download=c.waitForEvent("download");await frame.getByRole("button",{name:"Original herunterladen",exact:true}).click();assert.ok((await download).suggestedFilename());
    await frame.locator("#nav-research").click();await frame.locator("#private-question").fill("Fortsetzung Betrag");await frame.locator("[data-private-agent=Ananta]").click();await frame.locator("#private-results").getByText(/42,00 Euro/).first().waitFor({timeout:20000});
