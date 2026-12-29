@@ -342,3 +342,22 @@ Die Layoutanalyse prüft angrenzende Zeilen zusammen, sucht auch nach schwachen 
 Meet speichert im Browser für jedes bestätigte Konto den zuletzt betretenen Raum, den Modus und die Einstellung zur Rückkehr. Beim nächsten Aufruf oder nach erneuter Anmeldung prüft der Server die Zugangsrechte wie bei einem manuellen Beitritt. Kamera, Mikrofon und Bildschirm starten nicht automatisch. Ein ausdrücklich gewählter anderer Raum, eine Einladung und direkte Links zu anderen Bereichen haben Vorrang. „Raum verlassen“ pausiert die automatische Rückkehr bis zum nächsten erfolgreichen Beitritt. Wer sich abmeldet, behält die Raumauswahl für sein Konto. Bei gesperrtem Browserspeicher entfällt die automatische Rückkehr.
 
 Der Firefox-Test „Meet resumes“ in test/replay-scanner.test.js verwendet ANANTA_ROOM_REPLAY mit dem Pfad zur gebauten Browser-App und zwei lokale Testkonten mit gleichem Anzeigenamen.
+
+### Ab v52 · Hybrid-OCR und Kameralicht
+
+Im Live-Scan unter „Übersicht & Details“ lässt sich „Hybrid-OCR · lokale Bridge“ für den aktuellen Kamerastart einschalten. Bei aktiver Live-OCR schickt der Browser höchstens alle 4,5 Sekunden einen schwachen Block. Beim Prüfen der Seite kann er bis zu 40 Ausschnitte der entzerrten A4-Seite senden. Auch Ausschnitte können große Teile des Dokuments enthalten. Der Austausch läuft über die verschlüsselte Raumkopplung mit der eigenen Bridge. Jev ist unabhängig davon und für den Hybridbetrieb entbehrlich.
+
+Die Bridge liest die Ausschnitte in zwei Bildvarianten mit nativem Tesseract im Arbeitsspeicher. Der Browser prüft Übereinstimmung und Zahlenkonflikte. Bei Zeitüberschreitung oder Ausfall liest er selbst weiter. Die Nachprüfung allein importiert keine Dokumente. Zum Beenden den Haken entfernen oder die Kamera stoppen. Bereits übertragene Ausschnitte können noch verarbeitet werden.
+
+Auf der Letters-Basis 4372304 mit vorhandener Scanstrategie im Repository-Stamm git apply mit dem absoluten Pfad zu scan-hybrid.patch ausführen. Pillow, tesseract und die Sprachdaten deu und eng installieren. In meet_bridge mit `python3 -m unittest test_scan_hybrid test_scan_strategy test_scan_vision test_session_renewal` prüfen und den betroffenen Bridge-Dienst neu starten.
+
+Zum Vergleich im gepatchten Meet-Projekt denselben A4-Aufbau und die erste Seitenlesung für beide Abschlussprüfungen verwenden. ANANTA_ATLAS_PUBLIC verweist auf den Ordner mit second-brain. ANANTA_HYBRID_FIRST=1 kehrt die Reihenfolge um. Der Test ruft die Bridge-Funktion direkt auf. Der separate Integrationstest mit ANANTA_HYBRID_TEST=1 und der synthetischen Atlas-Seite prüft den Raumtransport.
+
+```sh
+ANANTA_HYBRID_PAIR=1 ANANTA_BRIDGE_DIR=/pfad/letters/meet_bridge \
+ANANTA_SCAN_REPLAY=/pfad/test.webm ANANTA_ATLAS_REFERENCE=/pfad/referenz.txt \
+ANANTA_ATLAS_PUBLIC=/pfad/browser ANANTA_WORDS=1 ANANTA_MESH=1 \
+ANANTA_ATLAS_LIVE=1 ANANTA_PAGE_WIDTH=3360 node test/atlas-fixed.mjs
+```
+
+Für Live-Video die Rückkamera auswählen. „Dauerlicht testen“ erscheint bei unklarer Unterstützung. „Licht angefordert“ bedeutet, dass die Kamera den tatsächlichen Zustand nicht bestätigt hat. Bei Problemen die Kamera stoppen und eine andere Rückkamera wählen. Fotoblitz gilt nur für Einzelfotos.

@@ -1,0 +1,148 @@
+diff --git a/meet_bridge/bridge.py b/meet_bridge/bridge.py
+index 5938e64..d24c112 100755
+--- a/meet_bridge/bridge.py
++++ b/meet_bridge/bridge.py
+@@ -99,6 +99,9 @@ def process(private,job,vault,port):
+         if isinstance(request,dict) and set(request)=={"action","payload"} and request["action"]=="capture/preview":
+             from scan_observer import forward
+             body=forward(job["roomId"],request["payload"])
++        elif isinstance(request,dict) and set(request)=={"action","payload"} and request["action"]=="capture/hybrid":
++            from scan_hybrid import analyze
++            body=analyze(request["payload"])
+         elif isinstance(request,dict) and set(request)=={"action","payload"} and request["action"]=="capture/strategy":
+             from scan_strategy import decide
+             body=decide(request["payload"])
+diff --git a/meet_bridge/scan_hybrid.py b/meet_bridge/scan_hybrid.py
+new file mode 100644
+index 0000000..a2161f5
+--- /dev/null
++++ b/meet_bridge/scan_hybrid.py
+@@ -0,0 +1,81 @@
++"""Ephemeral OCR of selected A4 regions. No network, filenames or document logs."""
++import base64
++import io
++import os
++import subprocess
++import time
++from collections import defaultdict
++from concurrent.futures import ThreadPoolExecutor
++from PIL import Image, ImageFilter, ImageOps
++
++def decode(payload):
++    if not isinstance(payload,dict) or set(payload)!={"crops"} or not isinstance(payload["crops"],list) or not 1<=len(payload["crops"])<=48:
++        raise ValueError()
++    regions={}
++    pixels=encoded=0
++    for item in payload["crops"]:
++        if not isinstance(item,dict) or set(item)!={"id","png"} or type(item["id"]) is not int or not 0<item["id"]<=4096 or item["id"] in regions:
++            raise ValueError()
++        data=item["png"]
++        if not isinstance(data,str):raise ValueError()
++        encoded+=len(data)
++        if encoded>12_000_000:raise ValueError()
++        try:
++            with Image.open(io.BytesIO(base64.b64decode(data,validate=True)),formats=["PNG"]) as im:
++                w,h=im.size
++                pixels+=w*h
++                if not 16<=w<=2200 or not 12<=h<=960 or pixels>8_000_000 or im.is_animated:raise ValueError()
++                regions[item["id"]]=im.convert("L")
++        except (OSError,Image.DecompressionBombError) as exc:
++            raise ValueError() from exc
++    return regions
++
++def recognize(batch,enhance):
++    # A single Tesseract process reads several regions. Wide blank gaps
++    # isolate lines. Reject words straddling a boundary.
++    width=max(im.width for _,im in batch)
++    height=sum(im.height+40 for _,im in batch)
++    sheet=Image.new("L",(width+32,height),255)
++    spans=[]
++    top=20
++    for key,im in batch:
++        if enhance:
++            im=ImageOps.autocontrast(im,cutoff=(0.2,1)).filter(ImageFilter.UnsharpMask(1.3,110,4))
++        sheet.paste(im,(16,top))
++        spans.append((key,top,im.width,im.height))
++        top+=im.height+40
++    buf=io.BytesIO()
++    sheet.save(buf,"PPM")
++    proc=subprocess.run(["tesseract","stdin","stdout","-l","deu" if enhance else "deu+eng","--psm","6","tsv"],
++        env={**os.environ,"OMP_THREAD_LIMIT":"1"},input=buf.getvalue(),stdout=subprocess.PIPE,
++        stderr=subprocess.DEVNULL,timeout=14,check=True)
++    lines=defaultdict(list)
++    for row in proc.stdout.decode("utf8","replace").splitlines()[1:]:
++        f=row.split("\t",11)
++        if len(f)!=12 or f[0]!="5" or not 0<len(f[11].strip())<=96:continue
++        x,y,w,h=map(int,f[6:10]);x-=16
++        for key,t,W,H in spans:
++            if x>=0 and x+w<=W and y>=t and y+h<=t+H and w>0 and h>0:
++                lines[key,tuple(f[1:5])].append([x,y-t,x+w,y+h-t,round(float(f[10])),f[11].strip()])
++                break
++    result=defaultdict(list)
++    for (key,_),words in lines.items():
++        if len(words)<=160:result[key].append(words)
++    return result
++
++def analyze(payload):
++    start=time.monotonic()
++    regions=decode(payload)
++    groups=[]
++    for item in sorted(regions.items(),key=lambda z:z[1].width):
++        if not groups or sum(p.height+40 for _,p in groups[-1])+item[1].height>3000 or item[1].width>2.4*groups[-1][0][1].width:
++            groups.append([])
++        groups[-1].append(item)
++    if len(groups)>10:raise ValueError()
++    with ThreadPoolExecutor(max_workers=3) as pool:
++        tasks=[pool.submit(recognize,group,enhance) for group in groups for enhance in (False,True)]
++        result={}
++        for i,job in enumerate(tasks):
++            for key,lines in job.result().items():
++                result.setdefault(key,[[],[]])[i%2]=lines[:80]
++    return {"results":result,"ms":round((time.monotonic()-start)*1000)}
+diff --git a/meet_bridge/test_scan_hybrid.py b/meet_bridge/test_scan_hybrid.py
+new file mode 100644
+index 0000000..2b993b9
+--- /dev/null
++++ b/meet_bridge/test_scan_hybrid.py
+@@ -0,0 +1,41 @@
++import base64
++import io
++import unittest
++from PIL import Image,ImageDraw,ImageFont
++from scan_hybrid import analyze, decode
++
++def png(width=600,height=90,word=""):
++    im=Image.new("L",(width,height),255)
++    if word:
++        font=ImageFont.truetype("DejaVuSans.ttf",40)
++        ImageDraw.Draw(im).text((20,16),word,font=font,fill=12)
++    out=io.BytesIO()
++    im.save(out,"PNG")
++    return base64.b64encode(out.getvalue()).decode()
++
++class Hybrid(unittest.TestCase):
++    def test_strict_envelope(self):
++        valid={"id":1,"png":png()}
++        for p in (None,{},{"crops":[]},{"crops":[valid,valid]},
++                  {"crops":[dict(valid,id=True)]},{"crops":[dict(valid,png=png(2201))]},
++                  {"crops":[dict(valid,png="not/base64")]},{"crops":[dict(valid,url="foo")]},
++                  {"crops":[valid],"text":"secret"},{"crops":[valid]*49}):
++            with self.assertRaises(ValueError):decode(p)
++
++    def test_limit_total_pixels(self):
++        text=png(2000,900)
++        with self.assertRaises(ValueError):decode({"crops":[{"id":i+1,"png":text} for i in range(5)]})
++
++    def test_real_native_pair(self):
++        answer=analyze({"crops":[{"id":7,"png":png(word="Ananta 12345")},{"id":3,"png":png(word="Test 67890")}]})
++        for i,word in [(7,"12345"),(3,"67890")]:
++            for lines in answer["results"][i]:
++                tokens=[item for row in lines for item in row]
++                self.assertIn(word,[a[-1] for a in tokens])
++                for x,y,r,b,score,t in tokens:
++                    self.assertTrue(0<=x<r<=600 and 0<=y<b<=90 and 0<=score<=100)
++
++    def test_blank(self):
++        self.assertEqual(analyze({"crops":[{"id":1,"png":png()}]})["results"],{})
++
++if __name__=="__main__":unittest.main()
