@@ -99,7 +99,7 @@ index bfe3a73..c3f984a 100644
   [...document.querySelectorAll('input[type="password"]')].some(x=>x.value.length>0);}
  let swRegistration=null;
 diff --git a/frontend/second-brain/camera.js b/frontend/second-brain/camera.js
-index ec45152..17b73a9 100644
+index ec45152..12242fb 100644
 --- a/frontend/second-brain/camera.js
 +++ b/frontend/second-brain/camera.js
 @@ -1,4 +1,5 @@
@@ -108,7 +108,7 @@ index ec45152..17b73a9 100644
  // Explicit, ephemeral device camera. No transport, recording, or network calls.
  window.SB_CAMERA=(()=>{
   const $=id=>document.getElementById(id);
-@@ -102,3 +103,11917 @@ window.SB_CAMERA=(()=>{
+@@ -102,3 +103,12179 @@ window.SB_CAMERA=(()=>{
   update();
   return {bind,stop,update,get active(){return !!stream}};
  })();
@@ -867,7 +867,7 @@ index ec45152..17b73a9 100644
 +  if(!active||!stripMode())el("resolution").hidden=true;
 +  el("clean").parentElement.hidden=atlasMode();el("atlas-help").hidden=!atlasMode();el("static").hidden=stripMode()||atlasMode();el("strip").hidden=!stripMode();
 +  el("build").hidden=!active&&review&&n>0&&!pages[selected]?.boxes?.length&&!pages[selected]?.atlas;
-+  el("sheet-name").textContent=review&&!active?"DIN A4 · Seite "+(selected+1):"A4 Live · v38";
++  el("sheet-name").textContent=review&&!active?"DIN A4 · Seite "+(selected+1):"A4 Live · v39";
 +  if(!active&&!review){
 +   tiltStatus(null);motion("Kamera starten");
 +   el("stats").textContent=stripMode()?"Blatt langsam nach oben ziehen":"Alle vier Ecken zeigen";
@@ -1395,7 +1395,7 @@ index ec45152..17b73a9 100644
 +  const paper=document.createElement("canvas");paper.width=1260;paper.height=1782;
 +  paper.getContext("2d").drawImage(photo,0,0,1260,1782);
 +  const result={paper,height:1782,lines:formRows(page.boxes||[]),improved:page.improved||0,final:true};
-+  if(page.atlas)Object.assign(result,{atlas:true,codes:page.atlas.codes,fold:page.atlas.fold,lines:page.atlas.lines||result.lines,cells:page.atlas.cells,rules:page.atlas.rules,tiles:page.atlas.blocks});
++  if(page.atlas)Object.assign(result,{atlas:true,codes:page.atlas.codes,fold:page.atlas.fold,flow:page.atlas.flow,lines:page.atlas.lines||result.lines,cells:page.atlas.cells,rules:page.atlas.rules,tiles:page.atlas.blocks});
 +  return result;
 + }
 + function tiltStatus(box){
@@ -1916,6 +1916,86 @@ index ec45152..17b73a9 100644
 + // Candidate horizontal rules nominate bands. Verify vertical dividers
 + // against actual ink across the entire band, allowing small changes in tilt.
 + // Text baselines do not suffice to invent a rectangular field.
++ // Trace long supported separators across two or more adjacent bands.
++ // Neither an isolated vertical streak nor a line of type can create a cell.
++ function traceTables(sheet,grid){
++  const c=surface(630,891);
++  c.getContext("2d").drawImage(sheet.preview,0,0,630,891);
++  const a=pageGray(c),scores=[];
++  for(let y=8;y<883;y++){
++   let n=0,last=-1,first=0,longest=0;
++   for(let x=6;x<624;x++){
++    const k=y*630+x;
++    if(Math.min(a[k-1890],a[k+1890])-a[k]<23)continue;
++    n++;
++    if(last<0||x-last>4)first=x;
++    longest=Math.max(longest,x-first);last=x;
++   }
++   if(n>=85&&longest>=45&&n+longest>=330)scores.push({y,score:n+longest});
++  }
++  const lines=[];
++  for(const z of scores.sort((a,b)=>b.score-a.score)){
++   if(lines.some(t=>Math.abs(t.y-z.y)<9))continue;
++   let first=-1,last=-1,count=0;
++   for(let x=6;x<624;x++){
++    let hit=false;
++    for(let j=z.y-5;j<=z.y+5;j++){
++     const k=j*630+x;
++     if(Math.min(a[k-1890],a[k+1890])-a[k]>18){hit=true;break}
++    }
++    if(!hit)continue;
++    if(first<0)first=x;
++    last=x;count++;
++   }
++   if(count>=.65*(last-first)&&last-first>=150)lines.push({...z,l:first,r:last});
++  }
++  lines.sort((a,b)=>a.y-b.y);
++  const tables=[];
++  for(let i=2;i<lines.length;i++){
++   const trio=lines.slice(i-2,i+1),[t,m,b]=trio.map(z=>z.y);
++   if(m-t<14||b-m<14||b-t>195)continue;
++   const left=Math.max(...trio.map(v=>v.l)),right=Math.min(...trio.map(v=>v.r));
++   if(right-left<148)continue;
++   const hits=[];
++   for(let x=Math.max(9,left-65);x<=Math.min(right+16,620);x++){
++    let best=0;
++    for(const slope of [-.08,-.04,0,.04,.08]){
++     let top=0,bottom=0,ink=0,run=0,longest=0;
++     for(let y=t+2;y<=b-2;y++){
++      const k=y*630+x+Math.round((y-m)*slope);
++      let value=0;
++      for(let j=k-1;j<=k+1;j++)value=Math.max(value,Math.min(a[j-3],a[j+3])-a[j]);
++      if(value<12){run=0;continue}
++      longest=Math.max(longest,++run);ink+=Math.min(value,100);
++      if(y<m)top++;else bottom++;
++     }
++     if(top>=.49*(m-t-2)&&bottom>=.21*(b-m-2)&&longest>=.14*(b-t))
++      best=Math.max(best,(top+bottom+ink/120+longest*.3)/(b-t));
++    }
++    if(best&&best>.68)hits.push({x,best});
++   }
++   const edges=[];
++   for(const hit of hits.sort((a,b)=>b.best-a.best))if(edges.every(v=>Math.abs(hit.x-v)>14))edges.push(hit.x);
++   edges.sort((a,b)=>a-b);
++   // An unrelated margin stroke cannot extend the measured table.
++   while(edges.length&&edges[0]<left-18&&edges[1]<=left+10)edges.shift();
++   if(edges.length<3||edges[0]>left+22||edges.at(-1)<right-22)continue;
++   if(hits.filter(h=>edges.includes(h.x)&&h.best>1.3).length<2)continue;
++   tables.push({edges,t,m,b});
++  }
++  for(const {edges,t,m,b} of tables){
++   const left=edges[0],right=edges.at(-1);
++   const outside=grid.cells.filter(([l,u,r,d])=>r<=left+3||l>=right-3||d<=t+4||u>=b-4);
++   // Keep genuine extra subdivisions. A tiny sliver produced by a
++   // partial stroke must not veto an independently confirmed table.
++   const inside=grid.cells.filter(cell=>!outside.includes(cell));
++   if(inside.length>2*(edges.length-1)&&inside.every(([x,y,r,d])=>r-x>=15&&d-y>=14))continue;
++   for(let j=1;j<edges.length;j++)for(const [y,end] of [[t,m],[m,b]])
++    outside.push([edges[j-1],y,edges[j],end]);
++   grid.cells=outside.slice(0,100);
++  }
++  return grid;
++ }
 + function ruledBands(sheet,grid,observed=grid.lines){
 +  const c=surface(630,891);
 +  c.getContext("2d",{willReadFrequently:true}).drawImage(sheet.preview,0,0,630,891);
@@ -2165,9 +2245,124 @@ index ec45152..17b73a9 100644
 +  }
 +  flatten(s);
 + }
++ // Vertical gradients vote for the local direction of print and rules.
++ // Horizontal strokes and rows of glyphs form peaks in the same projection.
++ function measureFlow(gray,mask=null){
++  const observations=[];
++  for(let j=0;j<10;j++)for(let i=0;i<7;i++){
++   const x0=i*120+60,y0=j*119+59,xs=[],ys=[],weights=[];
++   for(let x=Math.max(54,x0-106);x<Math.min(786,x0+106);x+=2){
++    for(let y=Math.max(16,y0-96);y<Math.min(1172,y0+96);y++){
++     const k=y*840+x;
++     const d=Math.min(gray[k-2520],gray[k+2520])-gray[k];
++     if(d<32||gray[k]>gray[k-840]||gray[k]>gray[k+840])continue;
++     xs.push(x-x0);ys.push(y-y0+120);weights.push(Math.min(d,135)*(mask?mask[k]:1));
++    }
++   }
++   const bins=new Float32Array(250);
++   const energy=m=>{
++    bins.fill(0);
++    for(let n=0;n<xs.length;n++){
++     const y=ys[n]-xs[n]*m,k=Math.floor(y),f=y-k;
++     bins[k]+=weights[n]*(1-f);bins[k+1]+=weights[n]*f;
++    }
++    let sum=0;
++    for(let y=1;y<249;y++){
++     const z=bins[y-1]+2*bins[y]+bins[y+1];sum+=z*z;
++    }
++    return sum;
++   };
++   let slope=0,peak=0,total=0;
++   if(xs.length>=40)for(let k=-20;k<=20;k++){
++    const score=energy(k*.0075);total+=score;
++    if(score>peak){peak=score;slope=k*.0075}
++   }
++   const weight=peak?Math.min(1,xs.length/220)*Math.max(0,Math.min(1,(peak*41/total-1.09)*3)):0;
++   observations.push({slope,weight});
++  }
++  const offsets=[];
++  for(let j=0;j<10;j++){
++   const row=[0];
++   for(let i=0;i<7;i++){
++    let sum=0,n=.018;
++    for(let y=0;y<10;y++)for(let x=0;x<7;x++){
++     const p=observations[y*7+x],w=p.weight/(1+1.6*(i-x)**2+1.4*(j-y)**2)**2;
++     sum+=w*p.slope;n+=w;
++    }
++    row.push(row[i]+120*sum/n);
++   }
++   const center=(row[3]+row[4])/2;
++   for(const v of row)offsets.push(Math.max(-48,Math.min(48,v-center)));
++  }
++  return offsets;
++ }
++ function flowShift(flow,x,y){
++  const i=Math.max(0,Math.min(7,x/120)),j=Math.max(0,Math.min(9,(y-59)/119));
++  const l=Math.min(6,Math.floor(i)),t=Math.min(8,Math.floor(j)),k=t*8+l,u=i-l,v=j-t;
++  return (1-v)*(flow[k]*(1-u)+flow[k+1]*u)+v*(flow[k+8]*(1-u)+flow[k+9]*u);
++ }
++ function warpPrint(c,flow,width=c.width,left=0,top=0){
++  const w=c.width,h=c.height,g=c.getContext("2d",{willReadFrequently:true}),scale=width/840;
++  const src=g.getImageData(0,0,w,h).data;
++  for(let start=0;start<h;start+=160){
++   const image=g.createImageData(w,Math.min(160,h-start)),d=image.data;
++   for(let y=start;y<start+image.height;y++){
++    let shift=0,step=0;
++    for(let x=0;x<w;x++){
++     if(x%16===0){
++      shift=scale*flowShift(flow,(x+left)/scale,(y+top)/scale);
++      step=(scale*flowShift(flow,(x+left+16)/scale,(y+top)/scale)-shift)/16;
++     }
++     const v=y+shift,l=Math.floor(v),t=v-l,k=(l*w+x)*4,u=((y-start)*w+x)*4;
++     if(l===h-1&&t===0){d[u]=src[k];d[u+1]=src[k+1];d[u+2]=src[k+2]}
++     else if(l<0||l>=h-1)d[u]=d[u+1]=d[u+2]=255;
++     else for(let q=0;q<3;q++)d[u+q]=src[k+q]+t*(src[k+4*w+q]-src[k+q]);
++     d[u+3]=255;shift+=step;
++    }
++   }
++   g.putImageData(image,0,start);
++  }
++ }
++ function paperPoint(s,x,y,sign=1){
++  if(!s.flow)return foldPoint(s.fold,x,y,sign);
++  if(sign===1)return foldPoint(s.fold,x,y+flowShift(s.flow,x*840,y*840)/840);
++  const p=foldPoint(s.fold,x,y,-1);
++  // Invert the monotone piecewise-linear map, including a steep fold.
++  let lo=p.y-48/840,hi=p.y+48/840,u=p.y;
++  for(let n=0;n<14;n++){
++   const error=u+flowShift(s.flow,p.x*840,u*840)/840-p.y;
++   if(Math.abs(error)<1e-6)break;
++   if(error>0)hi=u;else lo=u;
++   u=(lo+hi)*.5;
++  }
++  return {x:p.x,y:u};
++ }
++ function rebuildPrint(s){
++  const c=s.preview,g=c.getContext("2d"),raw=g.getImageData(0,0,840,1188);
++  const flow=measureFlow(pageGray(c));
++  s.flow=flow;s.passes=(s.passes||0)+1;
++  warpPrint(c,flow);
++  const sheet={paper:c,preview:c,height:c.height};
++  const grid=traceTables(sheet,formGrid([...rules(sheet),...thinLines(sheet)]));
++  const zones=pageZones({...sheet,cells:grid.cells,rules:grid.lines});
++  if(zones.length<4)return;
++  // Measure residual direction inside actual print and long separators.
++  const mask=new Uint8Array(840*1188);
++  const mark=(x,y,r,b,weight)=>{
++   const l=Math.max(0,Math.floor(x)),h=Math.min(840,Math.ceil(r));
++   for(let j=Math.max(0,Math.floor(y));j<Math.min(1188,b);j++)mask.fill(weight,j*840+l,j*840+h);
++  };
++  for(const z of zones)mark(z.x,z.t-2,z.r,z.b+3,1);
++  for(const [x,y,r,b] of grid.cells)for(const edge of [y,b])mark(x*4/3,edge*4/3-4,r*4/3,edge*4/3+5,2);
++  const residual=measureFlow(pageGray(c),mask);
++  const adjusted=flow.map((v,k)=>Math.max(-48,Math.min(48,v+.55*Math.max(-6,Math.min(6,residual[k])))));
++  g.putImageData(raw,0,0);warpPrint(c,adjusted);
++  s.flow=adjusted;s.passes++;
++ }
 + function updateGrid(s){
 +  if(s.gridSeen===s.revision)return;
 +  s.gridSeen=s.revision;checkFold(s);lighting(s);
++  if(s.straight)rebuildPrint(s);
 +  const raw=formGrid([...rules(s),...thinLines(s)]);
 +  // Only current pixels can confirm a rule. Never feed an old rule back
 +  // as fresh evidence. Require more than one miss before removing it.
@@ -2191,7 +2386,8 @@ index ec45152..17b73a9 100644
 +   if(raw.cells.some(([l,u,h,k])=>x===r?(x===l||x===h)&&y<=u+3&&b>=k-3:
 +     (y===u||y===k)&&x<=l+3&&r>=h-3))t.hits=2;
 +  }
-+  const grid=ruledBands(s,formGrid(tracks.filter(a=>a.hits>=2).map(a=>a.line)),raw.lines);
++  let grid=ruledBands(s,formGrid(tracks.filter(a=>a.hits>=2).map(a=>a.line)),raw.lines);
++  if(s.straight)grid=traceTables(s,grid);
 +  s.rules=grid.lines;s.cells=holdGrid(s,grid.cells);
 + }
 + // One missing divider should not immediately collapse two adjacent
@@ -2229,7 +2425,7 @@ index ec45152..17b73a9 100644
 +  warpPage(probe,pose);const ref=pageGray(probe),anchors=pageAnchors(ref);
 +  if(anchors.length<9)return null;
 +  warpPage(paper,pose);
-+  const s={atlas:true,useMesh:!!el("mesh")?.checked,deferred:deferText(),blockNumber:0,blockReads:0,recovered:0,paper,height:paper.height,probe,ref,anchors,initial:pose,pose,scale0:Math.hypot(pose.a,pose.b),
++  const s={atlas:true,straight:!!el("straight")?.checked,useMesh:!!el("mesh")?.checked,deferred:deferText(),blockNumber:0,blockReads:0,recovered:0,paper,height:paper.height,probe,ref,anchors,initial:pose,pose,scale0:Math.hypot(pose.a,pose.b),
 +   zoom:1,lines:[],tiles:[],improved:0,fusions:0,patches:0,steps:0,offset:0,started:performance.now(),
 +   quality:new Float32Array(252).fill(1),view:[0,0,280,396],nextGrid:0,revision:0,updates:0};
 +  updateGrid(s);
@@ -2240,7 +2436,7 @@ index ec45152..17b73a9 100644
 + function locateView(s){
 +  const inv=s.pose.inverse(),w=video.videoWidth,h=video.videoHeight;
 +  const corners=[[0,0],[w,0],[w,h],[0,h]].map(([x,y])=>{
-+   const p=inv.transformPoint({x,y}),q=foldPoint(s.fold,p.x/280,p.y/280,-1);
++   const p=inv.transformPoint({x,y}),q=paperPoint(s,p.x/280,p.y/280,-1);
 +   return {x:q.x*280,y:q.y*280};
 +  });
 +  s.view=corners;
@@ -2807,7 +3003,7 @@ index ec45152..17b73a9 100644
 +  for(let i=Math.floor(l*14);i<Math.ceil(r*14);i++){
 +   const x0=Math.max(l,i/14),x1=Math.min(r,(i+1)/14),x=(x0+x1)/2;
 +   if(x1-x0<Math.min(.006,(r-l)*.4))continue;
-+   const q=foldPoint(s.fold,x,y);
++   const q=paperPoint(s,x,y);
 +   const k=Math.min(17,Math.max(0,Math.floor(q.y*280/22)))*14+Math.min(13,Math.max(0,Math.floor(q.x*14)));
 +   const detail=s.quality[k],focus=s.focusMap?.[k]||0;
 +   parts.push({x0,x1,x,detail,focus,ready:detail>=1.65&&focus>.47});
@@ -2856,7 +3052,7 @@ index ec45152..17b73a9 100644
 + function guideMessage(s){
 +  const a=s.guide;
 +  if(!a)return "";
-+  const q=foldPoint(s.fold,a.x,a.y),p=s.pose.transformPoint({x:q.x*280,y:q.y*280});
++  const q=paperPoint(s,a.x,a.y),p=s.pose.transformPoint({x:q.x*280,y:q.y*280});
 +  const where=(a.y<.47?"oben":a.y>.94?"unten":"mittig")+(a.x<.34?" links":a.x>.66?" rechts":"");
 +  const action=guideDirection(p,video.videoWidth,video.videoHeight,s.zoom,a.detail);
 +  const now=performance.now(),prev=s.direction;
@@ -2872,7 +3068,7 @@ index ec45152..17b73a9 100644
 +  const selected=pending.find(a=>a.id===s.pinned);
 +  if(!selected)s.pinned=null;
 +  const visible=a=>{
-+   const q=foldPoint(s.fold,(a.x+a.r)/2,a.y);
++   const q=paperPoint(s,(a.x+a.r)/2,a.y);
 +   const p=s.pose.transformPoint({x:q.x*280,y:q.y*280});
 +   return p.x>0&&p.x<video.videoWidth&&p.y>0&&p.y<video.videoHeight;
 +  };
@@ -2931,8 +3127,18 @@ index ec45152..17b73a9 100644
 +  if(!a||s.deferred)return;
 +  const width=Math.max(16,Math.round((a.r-a.x)*s.paper.width)),height=Math.max(12,Math.round(a.h*s.paper.width));
 +  const img=surface(width,height);
-+  img.getContext("2d").drawImage(s.flat||s.paper,Math.round(a.x*s.paper.width),Math.round(a.t*s.paper.width),width,height,0,0,width,height);
-+  balance(s,img,Math.round(a.x*s.paper.width),Math.round(a.t*s.paper.width));
++  const left=Math.round(a.x*s.paper.width),top=Math.round(a.t*s.paper.width);
++  if(s.flow){
++   const pad=Math.ceil(s.paper.width*48/840)+2,offset=Math.max(0,top-pad);
++   const patch=surface(width,Math.min(s.height,top+height+pad)-offset);
++   patch.getContext("2d").drawImage(s.flat||s.paper,-left,-offset);
++   balance(s,patch,left,offset);
++   warpPrint(patch,s.flow,s.paper.width,left,offset);
++   img.getContext("2d").drawImage(patch,0,offset-top);
++  }else{
++   img.getContext("2d").drawImage(s.flat||s.paper,left,top,width,height,0,0,width,height);
++   balance(s,img,left,top);
++  }
 +  const tile={block:a,type:a.type,multi:a.rows.length>1,tries:0,img,w:width,pixelHeight:height,left:a.x*256,
 +   top:a.t*256,span:(a.r-a.x)*256,height:a.h*256,time:performance.now()};
 +  if(a.tries===1&&a.retryLine&&!a.changed){
@@ -2964,7 +3170,7 @@ index ec45152..17b73a9 100644
 +   const timer=setTimeout(closeReader,4000);
 +   readingCode=hits=>{clearTimeout(timer);readingCode=null;resolve(hits)};
 +   try{
-+    reader??=new Worker(new URL("camera.js?v=38",location.href));
++    reader??=new Worker(new URL("camera.js?v=39",location.href));
 +    const canvas=surface(Math.round(w*scale),Math.round(h*scale)),g=canvas.getContext("2d");
 +    g.drawImage(source,0,0,canvas.width,canvas.height);
 +    const image=g.getImageData(0,0,canvas.width,canvas.height);
@@ -2999,7 +3205,7 @@ index ec45152..17b73a9 100644
 +  for(const code of s.codes){
 +   g.beginPath();
 +   for(const p of code.points){
-+    const q=foldPoint(s.fold,p.x/280,p.y/280,-1);
++    const q=paperPoint(s,p.x/280,p.y/280,-1);
 +    g.lineTo(...project(q.x,q.y));
 +   }
 +   g.closePath();g.stroke();
@@ -3068,7 +3274,7 @@ index ec45152..17b73a9 100644
 +  const view=resetLayer(marks,video);
 +  if(view){
 +   const {pen:g,w,h}=view;
-+   const at=(x,y)=>{const q=foldPoint(s.fold,x/630,y/630);const p=s.pose.transformPoint({x:q.x*280,y:q.y*280});return [p.x*w/video.videoWidth,p.y*h/video.videoHeight]};
++   const at=(x,y)=>{const q=paperPoint(s,x/630,y/630);const p=s.pose.transformPoint({x:q.x*280,y:q.y*280});return [p.x*w/video.videoWidth,p.y*h/video.videoHeight]};
 +   markMatrix(g,s,(x,y)=>at(x*630,y*630));
 +   g.strokeStyle="#25dbff";g.lineWidth=1.5;g.beginPath();
 +   for(const [x,y] of [[0,0],[630,0],[630,891],[0,891]])g.lineTo(...at(x,y));
@@ -3124,7 +3330,7 @@ index ec45152..17b73a9 100644
 +  }
 +
 +  const n=s.quality.filter(q=>q>1.15).length;
-+  el("angle").textContent=s.paper.width+" × "+s.height+" px · "+s.zoom.toFixed(1).replace(".",",")+"× · "+Math.round(n*100/252)+" % verfeinert · "+s.updates+" Kachelupdates"+(s.mesh?" · "+s.mesh.keys.size+" Gitterpunkte":"")+" · "+(s.layouts||0)+"× Blöcke geprüft";
++  el("angle").textContent=s.paper.width+" × "+s.height+" px · "+s.zoom.toFixed(1).replace(".",",")+"× · "+Math.round(n*100/252)+" % verfeinert · "+s.updates+" Kachelupdates"+(s.flow?" · entzerrt":"")+(s.mesh?" · "+s.mesh.keys.size+" Gitterpunkte":"")+" · "+(s.layouts||0)+"× Blöcke geprüft";
 +  motion((s.fold?"Knick korrigiert · ":"")+s.tiles.filter(z=>z.type==="Absatz").length+" Absätze · "+s.cells.length+" Felder · "+fit.points.length+" Bezugspunkte"+(fit.gaps?" · Freiräume geprüft":""));
 +  el("atlas-finish").dataset.details=String(n);
 +  el("atlas-finish").dataset.cells=String(s.cells.length);
@@ -3256,12 +3462,67 @@ index ec45152..17b73a9 100644
 +  }
 +  return out;
 + }
-+ function finalLayout(image,boxes){
++ // Revalidate complete rows from the live layout against the final pixels.
++ // A broken edge may borrow support from its neighbours, never from OCR text.
++ function confirmRows(preview,grid,prior){
++  if(!prior?.length)return grid;
++  const c=surface(630,891);
++  c.getContext("2d").drawImage(preview,0,0,630,891);
++  const a=pageGray(c);
++  function support(x,y,r,b){
++   const vertical=x===r,len=vertical?b-y:r-x,step=vertical?3:1890;
++   let ink=0;
++   for(let i=2;i<len-2;i++){
++    const k=vertical?(y+i)*630+x:y*630+x+i;
++    for(let d=-4;d<=4;d++){
++     const n=k+d*(vertical?1:630);
++     if(Math.min(a[n-step],a[n+step])-a[n]>17){ink++;break}
++    }
++   }
++   return ink/Math.max(1,len-4);
++  }
++  const rows=[];
++  for(const [x,y,r,b] of prior){
++   if(r-x<16||b-y<14||x<6||r>623||y<8||b>883)continue;
++   let row=rows.find(z=>Math.abs(z.t-y)<=4&&Math.abs(z.b-b)<=4);
++   if(!row){row={t:y,b,parts:[]};rows.push(row)}
++   row.parts.push([x,y,r,b]);
++  }
++  for(const row of rows){
++   const parts=row.parts.sort((a,b)=>a[0]-b[0]);
++   if(parts.length<2||parts.some((a,i)=>i&&Math.abs(a[0]-parts[i-1][2])>5))continue;
++   const l=parts[0][0],r=parts.at(-1)[2],{t,b}=row;
++   if(Math.min(support(l,t,r,t),support(l,b,r,b))<.5)continue;
++   const sides=[l,...parts.map(a=>a[2])].map(x=>support(x,t,x,b));
++   const strong=sides.filter(v=>v>.53).length;
++   if(sides.some(v=>v<.14))continue;
++   if(strong<Math.ceil(sides.length*.5)){
++    // A faded body row can use a directly adjoining, well supported
++    // header only if every divider continues into both rows.
++    const shared=rows.some(other=>{
++     if(other===row||other.parts.length!==parts.length||
++       Math.min(Math.abs(other.b-t),Math.abs(other.t-b))>4)return false;
++     const order=other.parts.slice().sort((a,b)=>a[0]-b[0]);
++     if(!parts.every(([x,y,r],i)=>Math.abs(order[i][0]-x)<=5&&Math.abs(order[i][2]-r)<=5))return false;
++     const votes=[l,...parts.map(a=>a[2])].map(x=>support(x,other.t,x,other.b));
++     return votes.every(v=>v>=.32)&&votes.filter(v=>v>.65).length>=Math.ceil(votes.length*.6);
++    });
++    if(!shared||strong<2||Math.min(support(l,t,r,t),support(l,b,r,b))<.66)continue;
++   }
++   const outside=grid.cells.filter(([x,y,h,k])=>Math.min(h,r)-Math.max(x,l)<6||Math.min(k,b)-Math.max(y,t)<6);
++   const covered=grid.cells.filter(a=>!outside.includes(a));
++   if(covered.length>parts.length&&covered.every(([x,y,h,k])=>h-x>=16&&k-y>=14))continue;
++   grid.cells=[...outside,...parts].slice(0,100);
++  }
++  return grid;
++ }
++ function finalLayout(image,boxes,straight=false,prior=null){
 +  const preview=surface(840,1188);
 +  preview.getContext("2d",{willReadFrequently:true}).drawImage(image,0,0,840,1188);
 +  const sheet={paper:image,height:image.height,preview};
 +  const observed=[...rules(sheet),...thinLines(sheet)];
-+  const grid=ruledBands(sheet,formGrid([...observed,...detailRules(image)]),formGrid(observed).lines);
++  let grid=ruledBands(sheet,formGrid([...observed,...detailRules(image)]),formGrid(observed).lines);
++  if(straight)grid=confirmRows(preview,traceTables(sheet,grid),prior);
 +  sheet.cells=grid.cells;sheet.rules=grid.lines;
 +  const pixels=pageZones(sheet),zones=[];
 +  const inCell=(x,y)=>grid.cells.some(([l,t,r,b])=>x>=l&&x<=r&&y>=t&&y<=b);
@@ -3292,7 +3553,7 @@ index ec45152..17b73a9 100644
 +  }))};
 + }
 + async function readFinalBlocks(id,s,image,data,w,small){
-+  const result=finalLayout(image,projected(data,small.width,small.height));
++  const result=finalLayout(image,projected(data,small.width,small.height),s.straight,s.cells);
 +  const live=()=>id===epoch&&s===sweep&&atlasBusy&&visible();
 +  const total=result.tiles.length;el("map").hidden=true;
 +  const fullLines=formRows(projected(data,small.width,small.height));
@@ -3352,6 +3613,7 @@ index ec45152..17b73a9 100644
 +  const out=document.createElement("canvas");out.width=s.paper.width;out.height=height;
 +  lighting(s);out.getContext("2d",{willReadFrequently:true}).drawImage(s.flat||s.paper,0,0);
 +  if(s.atlas)balance(s,out);
++  if(s.atlas&&s.flow)warpPrint(out,s.flow);
 +  const blob=await new Promise(ok=>out.toBlob(ok,"image/jpeg",.94));
 +  if(id!==epoch||!visible())return;
 +  if(!blob||blob.size>16*1024*1024)throw Error("Scan zu groß. Bitte neu starten.");
@@ -3366,11 +3628,11 @@ index ec45152..17b73a9 100644
 +   const hits=await readMatrix(small,2560);
 +   if(id!==epoch)return;
 +   if(hits.length)rememberMatrix(s,hits,{transformPoint:({x,y})=>{
-+    const p=foldPoint(s.fold,x/small.width,y/small.width);
++    const p=paperPoint(s,x/small.width,y/small.width);
 +    return {x:p.x*280,y:p.y*280};
 +   }});
 +  }
-+  el("map").dataset.summary=JSON.stringify({mesh:s.mesh?{nodes:s.mesh.keys.size,hits:s.mesh.hits,splits:s.mesh.splits}:null,codes:s.codes?.length||0,deferred:s.deferred,vision:s.vision,recovered:s.recovered,gapChecks:s.gapChecks||0,guideFrames:s.guideFrames||0,width:s.paper.width,layouts:s.layouts,fold:!!s.fold,rawChanges:s.rawChanges,changes:s.changes,nearUpdates:s.nearUpdates,blockReads:s.blockReads,lineReads:s.lineReads,done:s.atlas?s.tiles.filter(a=>blockDone(a,Number(target.value))).length:undefined,tiles:s.tiles.length,checked:s.tiles.filter(t=>t.score!=null).length,readable:s.tiles.filter(t=>t.score>0).length,fused:s.fusions,patched:s.patches});
++  el("map").dataset.summary=JSON.stringify({passes:s.passes||0,mesh:s.mesh?{nodes:s.mesh.keys.size,hits:s.mesh.hits,splits:s.mesh.splits}:null,codes:s.codes?.length||0,deferred:s.deferred,vision:s.vision,recovered:s.recovered,gapChecks:s.gapChecks||0,guideFrames:s.guideFrames||0,width:s.paper.width,layouts:s.layouts,fold:!!s.fold,rawChanges:s.rawChanges,changes:s.changes,nearUpdates:s.nearUpdates,blockReads:s.blockReads,lineReads:s.lineReads,done:s.atlas?s.tiles.filter(a=>blockDone(a,Number(target.value))).length:undefined,tiles:s.tiles.length,checked:s.tiles.filter(t=>t.score!=null).length,readable:s.tiles.filter(t=>t.score>0).length,fused:s.fusions,patched:s.patches});
 +  if(!s.atlas)normalizeLight(small);
 +  const border=small.getContext("2d");border.fillStyle="white";border.fillRect(0,0,small.width,4);border.fillRect(0,small.height-6,small.width,6);
 +  const w=await getWorker();
@@ -3405,7 +3667,7 @@ index ec45152..17b73a9 100644
 +  const page={file,ocr,boxes,signature:new Float32Array(1280),samples:s.steps+1,strip:true,weak,improved:s.improved};
 +  if(s.atlas){
 +   page.strip=false;s.finalImage=out;page.codes=s.codes||[];
-+   page.atlas={codes:page.codes,fold:s.fold,cells:finished.cells,rules:finished.rules,blocks:finished.tiles,lines:finished.lines};
++   page.atlas={codes:page.codes,fold:s.fold,flow:s.flow,cells:finished.cells,rules:finished.rules,blocks:finished.tiles,lines:finished.lines};
 +   if(!text.trim()){seriesOcr.delete(file);page.ocr=null}
 +  }
 +  el("map").hidden=true;commit(page);
@@ -12027,13 +12289,13 @@ index ec45152..17b73a9 100644
 +}
 +
 diff --git a/frontend/second-brain/index.html b/frontend/second-brain/index.html
-index 8dd7755..1ae9ff6 100644
+index 8dd7755..aa76fdb 100644
 --- a/frontend/second-brain/index.html
 +++ b/frontend/second-brain/index.html
 @@ -1,5 +1,39 @@
  <!DOCTYPE html>
 -<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><main hidden><section id="scanner-panel"><div id="docBar"><button class="main" id="open">Eigene Datei öffnen</button><input accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" hidden="" id="capture" multiple="" type="file"/><span id="docHint">Privat · Original unverändert</span><span id="currentDoc">Noch kein Dokument</span><button id="storage-shortcut">Ans Second Brain</button><button class="" id="camera-start">Kamera starten</button><button class="" disabled="" id="camera-stop">Kamera stoppen</button><button class="" disabled="" id="camera-switch">Front / Rückseite</button><button class="main" disabled="" id="camera-snapshot">● Foto aufnehmen</button><button class="" disabled="" id="camera-retake">Letztes Foto neu aufnehmen</button><button hidden="" id="add-page">Ausgewählte Seite(n) hinzufügen</button><small id="camera-resolution">Originalauflösung nach Kamerastart sichtbar</small></div><div id="camera-status" role="status">Bereit. Die Kamera bleibt aus, bis du sie startest.</div><div id="work">
-+<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css?v=38" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><section id="series" hidden aria-label="Live-Scan">
++<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css?v=39" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><section id="series" hidden aria-label="Live-Scan">
 + <div class="batch-head"><strong id="batch-count">0 Seiten</strong><select id="batch-mode" aria-label="Dokumentaufteilung"><option value="all">Ein mehrseitiges Dokument</option><option value="each">Ein Dokument pro Blatt</option></select></div>
 + <div id="batch-quality"><select aria-label="Erkennung" id="batch-engine"><option selected value="strip">Durchziehen ↑</option><option value="atlas">Übersicht &amp; Details</option><option value="multi">Mehrfachaufnahme</option><option value="fast">Schnell · Einzelbild</option></select><select id="batch-pixels" aria-label="Virtuelle A4-Auflösung" hidden><option value="2100">254 dpi · 2.100 × 2.970</option><option value="2520" selected>305 dpi · 2.520 × 3.564</option><option value="4200">508 dpi · 4.200 × 5.940 · hoher Speicherbedarf</option></select><select id="batch-timing" aria-label="Zeitpunkt der Texterkennung" hidden><option selected value="end">Erst Bild · OCR beim Prüfen</option><option value="live">OCR auch live</option></select><select id="batch-target" aria-label="Ziel für OCR-Konfidenz"><option value="85">Ziel 85 %</option><option value="90">Ziel 90 %</option><option value="95">Ziel 95 %</option><option value="75">Ziel 75 %</option></select></div>
 + <div class="batch-actions"><select id="batch-facing" aria-label="Kamera"><option value="environment">Rückkamera</option><option value="user">Frontkamera / Webcam</option></select></div>
@@ -12041,14 +12303,14 @@ index 8dd7755..1ae9ff6 100644
 +  <video id="batch-video" autoplay muted playsinline hidden></video>
 +  <canvas id="batch-marks" aria-hidden="true"></canvas>
 +  <div id="batch-help"><svg width="62" height="62" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 20V6h14m28 0h14v14M4 44v14h14m28 0h14V44M17 25V14h30v11m0 14v11H17V39M8 32h48"/></svg>
-+  <div id="batch-atlas-help" hidden><h2>Übersicht &amp; Details</h2>Zeige das ganze Blatt. Gehe nach der Erkennung langsam näher und bewege das Blatt in alle Richtungen. Türkis zeigt Rahmen und Tabellenfelder. Blau braucht mehr Details. Grün zeigt ausreichend scharfe Bildbereiche. OCR-Prozente erscheinen erst nach dem Lesen. Zeige die orange markierte Stelle näher und folge dem Pfeil.<label><input type="checkbox" id="batch-mesh"> Dynamisches Gitternetz · experimentell, vor dem Start wählen</label><label><input id="batch-live-codes" type="checkbox"> QR und Data Matrix auch live suchen · braucht zusätzliche Rechenleistung</label>Beim Prüfen wird die Gesamtseite immer lokal nach Codes durchsucht.</div><div id="batch-static"><h2>Blatt für Blatt</h2>Lege das Papier auf eine dunkle Fläche. Halte alle vier Ecken im Bild und das Handy kurz ruhig. Wechsle das Blatt nach dem grünen Haken.</div><div id="batch-strip" hidden><h2>Durchziehen ↑</h2>Halte das Blatt nah und gerade vor die Kamera. Zeige oben den Anfang und links und rechts etwas Hintergrund. Ziehe es nach dem Hinweis langsam nach oben, bis die Unterkante sichtbar ist.</div></div>
++  <div id="batch-atlas-help" hidden><h2>Übersicht &amp; Details</h2>Zeige das ganze Blatt. Gehe nach der Erkennung langsam näher und bewege das Blatt in alle Richtungen. Türkis zeigt Rahmen und Tabellenfelder. Blau braucht mehr Details. Grün zeigt ausreichend scharfe Bildbereiche. OCR-Prozente erscheinen erst nach dem Lesen. Zeige die orange markierte Stelle näher und folge dem Pfeil.<label><input type="checkbox" id="batch-straight" checked> Schrift und Tabellen gemeinsam entzerren</label><label><input type="checkbox" id="batch-mesh"> Dynamisches Gitternetz · experimentell, vor dem Start wählen</label><label><input id="batch-live-codes" type="checkbox"> QR und Data Matrix auch live suchen · braucht zusätzliche Rechenleistung</label>Beim Prüfen wird die Gesamtseite immer lokal nach Codes durchsucht.</div><div id="batch-static"><h2>Blatt für Blatt</h2>Lege das Papier auf eine dunkle Fläche. Halte alle vier Ecken im Bild und das Handy kurz ruhig. Wechsle das Blatt nach dem grünen Haken.</div><div id="batch-strip" hidden><h2>Durchziehen ↑</h2>Halte das Blatt nah und gerade vor die Kamera. Zeige oben den Anfang und links und rechts etwas Hintergrund. Ziehe es nach dem Hinweis langsam nach oben, bis die Unterkante sichtbar ist.</div></div>
 +  <div id="batch-hint" hidden role="status"></div>
 +  <progress id="batch-progress" max="100" value="0" hidden></progress>
 + </div>
 + <div class="batch-actions"><button class="main" id="batch-start">Live-Scan starten</button><button id="batch-atlas-record" hidden>Mit Testvideo starten</button><button id="batch-stop" hidden>Serie beenden &amp; prüfen</button><button class="main" hidden id="batch-atlas-finish">Seite übernehmen</button><button id="batch-strip-reset" hidden>Blatt neu beginnen</button><button id="batch-review" hidden>Prüfen</button></div>
 + <div id="batch-codes" role="status" hidden></div>
 + <small id="batch-resolution" hidden></small>
-+ <section hidden id="batch-build" aria-label="A4 Live-Aufbau"><div><div class="paper-tools"><strong id="batch-sheet-name">A4 Live · v38</strong><button id="batch-original" type="button" aria-pressed="false">Original</button><button type="button" id="batch-overlay" aria-pressed="true" hidden>Rahmen</button><button id="batch-zoom" type="button" aria-label="Formular vergrößern">⤢</button></div><canvas id="batch-strip-progress" width="1260" height="1782" aria-label="DIN A4 mit positionsgetreuem OCR-Text"></canvas></div><div class="diagnostics"><div id="batch-angle">Neigung · —</div><strong id="batch-motion">Oberkante zeigen</strong><div id="batch-stats"></div><div id="batch-map" hidden><div id="batch-bands" aria-label="Blatt von oben nach unten"></div><small id="batch-map-hint"></small><div id="batch-zone-status"></div><div hidden id="batch-block-list" aria-label="Offene OCR-Blöcke"></div></div><section id="batch-block-review" hidden><strong id="batch-block-count"></strong><small>Pro Block zählt die schwächste gelesene Zeile. Wähle einen Rahmen oder einen Eintrag.</small><div id="batch-block-results"></div></section><details hidden id="batch-sentences"><summary>Absätze &amp; Sätze</summary><div id="batch-reading"></div></details><div class="paper-tools"><strong>Zeilenanalyse</strong><button id="batch-filter" type="button" aria-pressed="false">Nur prüfen</button></div><div id="batch-lines" aria-label="Bisher erkannter Text"></div></div></section>
++ <section hidden id="batch-build" aria-label="A4 Live-Aufbau"><div><div class="paper-tools"><strong id="batch-sheet-name">A4 Live · v39</strong><button id="batch-original" type="button" aria-pressed="false">Original</button><button type="button" id="batch-overlay" aria-pressed="true" hidden>Rahmen</button><button id="batch-zoom" type="button" aria-label="Formular vergrößern">⤢</button></div><canvas id="batch-strip-progress" width="1260" height="1782" aria-label="DIN A4 mit positionsgetreuem OCR-Text"></canvas></div><div class="diagnostics"><div id="batch-angle">Neigung · —</div><strong id="batch-motion">Oberkante zeigen</strong><div id="batch-stats"></div><div id="batch-map" hidden><div id="batch-bands" aria-label="Blatt von oben nach unten"></div><small id="batch-map-hint"></small><div id="batch-zone-status"></div><div hidden id="batch-block-list" aria-label="Offene OCR-Blöcke"></div></div><section id="batch-block-review" hidden><strong id="batch-block-count"></strong><small>Pro Block zählt die schwächste gelesene Zeile. Wähle einen Rahmen oder einen Eintrag.</small><div id="batch-block-results"></div></section><details hidden id="batch-sentences"><summary>Absätze &amp; Sätze</summary><div id="batch-reading"></div></details><div class="paper-tools"><strong>Zeilenanalyse</strong><button id="batch-filter" type="button" aria-pressed="false">Nur prüfen</button></div><div id="batch-lines" aria-label="Bisher erkannter Text"></div></div></section>
 + <section id="batch-clip"><label><input id="batch-clean" type="checkbox" checked> Testvideo ohne Markierungen im Kamerabild</label> <button type="button" id="batch-record" disabled>Testvideo aufnehmen</button> <span id="batch-rec-state" role="status">Nach Kamerastart · lokal, ohne Ton · max. 90 s</span><small>Kamera, A4-Aufbau und erkannter Text. Kein automatischer Upload.</small><div hidden id="batch-export"><video id="batch-film" controls playsinline></video><a id="batch-webm">Video speichern</a> <a id="batch-vtt">Untertitel speichern</a> <button type="button" id="batch-discard">Clip verwerfen</button><small>Zum Auswerten die gespeicherte WebM-Datei hier im Chat anhängen.</small></div></section>
 + <div id="batch-strategy"><label>Jev <select id="batch-jev-mode" autocomplete="off"><option value="metrics">Nur Messwerte</option><option value="image">Bild</option><option value="image-ocr">Bild + OCR</option></select></label>
 + <small id="batch-disclosure"></small>
@@ -12077,7 +12339,7 @@ index 8dd7755..1ae9ff6 100644
  <div class="row" id="exportRow"><button id="copy">Kopieren</button><button class="main" id="save">Ans Second Brain</button></div>
 -</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js"></script><script src="geometry.js"></script><script defer="" src="relay-client.js"></script><script defer="" src="app.js"></script></body></html>
 \ No newline at end of file
-+</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js?v=38"></script><script src="geometry.js"></script><script defer="" src="relay-client.js?v=38"></script><script defer="" src="app.js?v=38"></script></body></html>
++</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js?v=39"></script><script src="geometry.js"></script><script defer="" src="relay-client.js?v=39"></script><script defer="" src="app.js?v=39"></script></body></html>
 \ No newline at end of file
 diff --git a/frontend/second-brain/relay-client.js b/frontend/second-brain/relay-client.js
 index f76af6c..5e82fde 100644
@@ -12110,13 +12372,13 @@ index f76af6c..5e82fde 100644
        throw new Error("Framework-Antwort noch nicht bestätigt. Scan bleibt auf diesem Gerät gespeichert.");
      }finally{busy=false;pending=null}
 diff --git a/frontend/second-brain/release.json b/frontend/second-brain/release.json
-index 7e60a8d..768897e 100644
+index 7e60a8d..cf18075 100644
 --- a/frontend/second-brain/release.json
 +++ b/frontend/second-brain/release.json
 @@ -1 +1 @@
 -{"version": 12, "label": "Meet-Beleglabor"}
 \ No newline at end of file
-+{"version":38,"label":"A4 · Dynamisches Gitternetz"}
++{"version":39,"label":"A4 · Zeilen und Rahmen entzerren"}
 diff --git a/frontend/second-brain/style.css b/frontend/second-brain/style.css
 index 8964cd7..1035fa5 100644
 --- a/frontend/second-brain/style.css
@@ -12264,13 +12526,13 @@ index 8964cd7..1035fa5 100644
 +#batch-block-results button[aria-pressed=true]{border-color:#72e8c2;background:#164a49}
 +#batch-block-results span{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400;line-height:1.4}
 diff --git a/frontend/second-brain/sw.js b/frontend/second-brain/sw.js
-index d4a66d5..c64d4d8 100644
+index d4a66d5..01e9cff 100644
 --- a/frontend/second-brain/sw.js
 +++ b/frontend/second-brain/sw.js
 @@ -1 +1,22 @@
 -const C="sb-meet-static-v12";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 \ No newline at end of file
-+const C="sb-meet-static-v38";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js?v=38","relay-client.js?v=38","style.css?v=38","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js?v=38","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
++const C="sb-meet-static-v39";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js?v=39","relay-client.js?v=39","style.css?v=39","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js?v=39","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 +// One-use local downloads. No storage or fetch to a server.
 +const downloads=new Map();
 +self.addEventListener("message",e=>{
@@ -12925,10 +13187,10 @@ index f8520f8..779569b 100644
        catch (error) { this.release(pc, sender); throw error; }
 diff --git a/test/atlas-motion.test.js b/test/atlas-motion.test.js
 new file mode 100644
-index 0000000..f625ac1
+index 0000000..3e13441
 --- /dev/null
 +++ b/test/atlas-motion.test.js
-@@ -0,0 +1,286 @@
+@@ -0,0 +1,358 @@
 +import {firefox} from "playwright";
 +import {readFileSync} from "node:fs";
 +import test from "node:test";
@@ -13215,6 +13477,78 @@ index 0000000..f625ac1
 + }
 + m.twist=[3,0];assert.equal(parts(s,m,40,22,9).length,1);
 +});
++
++test("Local direction field straightens curved ruling, preserves the raw frame and maps back to camera space",async t=>{
++ const browser=await firefox.launch();t.after(()=>browser.close());
++ const page=await browser.newPage();
++ const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
++ const code=part(" function foldPoint("," function flatten(")+part(" function measureFlow("," function rebuildPrint(")+lib;
++ const report=await page.evaluate(code=>{
++  const {surface,pageGray,measureFlow,warpPrint,paperPoint}=new Function(code+";return {surface,pageGray,measureFlow,warpPrint,paperPoint}")();
++  const c=surface(840,1188),g=c.getContext("2d",{willReadFrequently:true});
++  g.fillStyle="white";g.fillRect(0,0,840,1188);g.fillStyle="black";
++  for(let x=50;x<790;x++)for(let y=95;y<1100;y+=50)
++   g.fillRect(x,y+Math.round(.00011*(x-420)**2),1,2);
++  const a=pageGray(c),flow=measureFlow(a);
++  const variation=p=>{
++   let error=0,n=0;
++   for(let x=80;x<760;x++)for(let y=145;y<1050;y+=50){
++    let best=255,delta=0;
++    for(let d=-21;d<=21;d++)if(p[(y+d)*840+x]<best){best=p[(y+d)*840+x];delta=d}
++    if(best<160){error+=Math.abs(delta);n++}
++   }
++   return [error/n,n];
++  };
++  const out=surface(840,1188);out.getContext("2d").drawImage(c,0,0);warpPrint(out,flow);
++  const s={flow,fold:{pivot:210,W:420,offset:8,vertical:false}};
++  let max=0;
++  for(let x=.1;x<1;x+=.1)for(let y=.1;y<1.4;y+=.1){
++   const q=paperPoint(s,x,y),p=paperPoint(s,q.x,q.y,-1);
++   max=Math.max(max,Math.hypot(p.x-x,p.y-y));
++  }
++  const pagePixels=pageGray(c);return {before:variation(a),after:variation(pageGray(out)),max,stable:a.every((p,i)=>p===pagePixels[i])};
++ },code);
++ assert.ok(report.stable&&report.max<.001);
++ assert.ok(report.after[1]>=report.before[1]*.99);
++ assert.ok(report.after[0]<report.before[0]*.5,JSON.stringify(report));
++});
++
++test("Repeated separators require vertical evidence on both sides of the header",async t=>{
++ const browser=await firefox.launch();t.after(()=>browser.close());
++ const p=await browser.newPage();
++ const count=await p.evaluate(code=>{
++  const {traceTables,surface}=new Function(code+";return {traceTables,surface}")();
++  const c=surface(630,891),g=c.getContext("2d");
++  g.fillStyle="white";g.fillRect(0,0,630,891);g.fillStyle="#151515";
++  for(const y of [301,337,410])g.fillRect(68,y,480,2);
++  const cells=()=>traceTables({preview:c},{cells:[]}).cells.length;
++  const empty=cells();
++  for(const x of [68,224,362,546])g.fillRect(x,301,2,111);
++  const full=cells();
++  g.fillStyle="white";g.fillRect(219,302,12,34);
++  return [empty,full,cells()];
++ },lib+src.slice(src.indexOf(" function traceTables("),src.indexOf(" function ruledBands(")));
++ assert.equal(count[0],0);assert.equal(count[1],6);assert.notEqual(count[2],6);
++});
++
++test("A verified adjacent header supports faded but not absent body dividers",async t=>{
++ const browser=await firefox.launch();t.after(()=>browser.close());
++ const p=await browser.newPage();
++ const result=await p.evaluate(code=>{
++  const {surface,confirmRows}=new Function(code+";return {surface,confirmRows}")();
++  const c=surface(630,891),g=c.getContext("2d"),prior=[];
++  g.fillStyle="white";g.fillRect(0,0,630,891);g.fillStyle="black";
++  for(const y of [301,337,410])g.fillRect(68,y,480,2);
++  const columns=[68,175,272,424,546];
++  for(const x of columns)g.fillRect(x,301,2,x===68||x===546?111:59);
++  for(let i=1;i<columns.length;i++)for(const [t,b] of [[301,337],[337,410]])prior.push([columns[i-1],t,columns[i],b]);
++  const detect=()=>confirmRows(c,{cells:[]},prior).cells.length;
++  const faded=detect();
++  g.fillStyle="white";g.fillRect(269,339,8,68);
++  return [faded,detect()];
++ },lib+src.slice(src.indexOf(" function confirmRows("),src.indexOf(" function finalLayout(")));
++ assert.deepEqual(result,[8,4]);
++});
 diff --git a/test/atlas-replay.js b/test/atlas-replay.js
 new file mode 100644
 index 0000000..42cef31
@@ -13380,10 +13714,10 @@ index 0000000..42cef31
 +}
 diff --git a/test/form-layout.test.js b/test/form-layout.test.js
 new file mode 100644
-index 0000000..e7fe68f
+index 0000000..927ee3a
 --- /dev/null
 +++ b/test/form-layout.test.js
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,202 @@
 +import {readFileSync} from "node:fs";
 +import test from "node:test";
 +import assert from "node:assert/strict";
@@ -13521,6 +13855,7 @@ index 0000000..e7fe68f
 +});
 +
 +const guidance=new Function(part(" function foldPoint("," function flatten(")+
++ part(" function flowShift("," function warpPrint(")+part(" function paperPoint("," function rebuildPrint(")+
 + part(" function blockDone("," function focusBlocks(")+"return {guideTarget,guideDirection}")();
 +test("Detail guidance skips blank and complete areas, follows weak rows and respects a pin",()=>{
 + const a={x:.1,r:.39,t:.1,b:.15,id:1,score:90},b={x:.6,r:.8,t:.6,b:.65,id:2,score:40};
@@ -14269,10 +14604,10 @@ index 0000000..8c8650e
 +await b.close();for(const [skew,angle,measured,residual] of values){if(!Number.isFinite(residual)||Math.abs(residual)>.5)throw Error(JSON.stringify({skew,angle,measured,residual}))}
 diff --git a/test/atlas-fixed.mjs b/test/atlas-fixed.mjs
 new file mode 100644
-index 0000000..2b2fc36
+index 0000000..fbddb59
 --- /dev/null
 +++ b/test/atlas-fixed.mjs
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,156 @@
 +// Feed every recorded VP8 frame to the atlas at its original presentation
 +// timestamp. Compare geometry independently of asynchronous live recognition.
 +import {firefox} from "playwright";
@@ -14330,6 +14665,7 @@ index 0000000..2b2fc36
 +   const img=surface(sweep.paper.width,sweep.height);
 +   img.getContext("2d",{willReadFrequently:true}).drawImage(sweep.flat||sweep.paper,0,0);
 +   balance(sweep,img);
++   if(sweep.flow)warpPrint(img,sweep.flow);
 +   const a=pageGray(img),w=img.width,h=img.height,step=w/14;
 +   // Excess luminance discontinuity at actual tile boundaries, compared
 +   // with nearby parallel cuts on the same scan. Exclude the camera rim.
@@ -14344,7 +14680,7 @@ index 0000000..2b2fc36
 +    }
 +    seams.push({edge:edge/count,nearby:local/count,excess:(edge-local)/count});
 +   }
-+   console.log("Frames metrics",JSON.stringify({seams,cells:sweep.cells.length,updates:sweep.updates}));
++   console.log("Frames metrics",JSON.stringify({seams:!sweep.flow?seams:null,paragraphs:sweep.tiles.filter(z=>z.type==="Absatz").length,cells:sweep.cells.length,updates:sweep.updates}));
 +   if(${process.env.ANANTA_ATLAS_PAGE_ONLY==="1"}){
 +    const small=surface(1810,2560);small.getContext("2d").drawImage(img,0,0,1810,2560);
 +    const worker=await getWorker();
@@ -14353,6 +14689,9 @@ index 0000000..2b2fc36
 +   }
 +   await finishStrip(epoch,sweep,sweep.height);
 +   const p=pages[0];
++   const fields=p.atlas.blocks.filter(z=>z.type==="Formularfeld");
++   const formStats=fields.map(z=>[z.x,z.t,z.r,z.b,z.results.length,z.score].map(x=>x==null?null:Math.round(x*1000)/1000));
++   console.log("Frames fields",JSON.stringify(formStats));
 +   return {text:p.ocr?.text||"",cells:p.atlas.cells.length,paragraphs:p.atlas.blocks.filter(a=>a.type==="Absatz").length,
 +    summary:JSON.parse(el("map").dataset.summary),confidence:p.ocr?.confidence};
 +  };
@@ -14364,9 +14703,13 @@ index 0000000..2b2fc36
 + await page.addScriptTag({content:instrumented});
 + page.on("console",m=>{if(m.text().startsWith("Frames"))console.log(m.text())});
 + page.on("pageerror",err=>console.error(err.name,err.message.slice(0,120)));
-+ const result=await page.evaluate(async ({width,mesh})=>{
++ const result=await page.evaluate(async ({width,mesh,straight})=>{
 +  window.time=1000;document.body.classList.add("series-on");
 +  document.querySelector("#batch-engine").value="atlas";
++  if(straight!==undefined){
++   if(!["0","1"].includes(straight))throw Error("Expected ANANTA_STRAIGHT=0 or 1");
++   document.querySelector("#batch-straight").checked=straight==="1";
++  }
 +  if(mesh!==undefined){
 +   if(!["0","1"].includes(mesh))throw Error("Expected ANANTA_MESH=0 or 1");
 +   document.querySelector("#batch-mesh").checked=mesh==="1";
@@ -14405,7 +14748,7 @@ index 0000000..2b2fc36
 +  const checkpoints=samples.filter((a,i)=>!i||Math.floor(a[0]/4)>Math.floor(samples[i-1][0]/4));
 +  console.log("Frames",decoded,first);
 +  return {count,first,checkpoints,...await finishFixed()};
-+ },{width:process.env.ANANTA_PAGE_WIDTH,mesh:process.env.ANANTA_MESH});
++ },{width:process.env.ANANTA_PAGE_WIDTH,mesh:process.env.ANANTA_MESH,straight:process.env.ANANTA_STRAIGHT});
 + const {text,...metrics}=result;
 + if(ref){
 +  const words=t=>t.toLowerCase().match(/\d+(?:\.\d+)+|[\p{L}\p{N}_]+(?:\([\p{L}\p{N}_]+\))?/gu)||[];
