@@ -312,3 +312,9 @@ Der Scanner merkt sich während der Annäherung eine verkleinerte Graustufenansi
 Ein orangefarbener Kamerarahmen mit „Position geschätzt“ bedeutet, dass die Bewegung noch nachvollziehbar ist, aber die Bestätigung auf der Seite fehlt. In dieser Phase bleibt der Bildeinbau angehalten. Kurz ruhig halten oder etwas zurückgehen, bis ein markanter Zeilenbeginn oder eine Feldecke sichtbar wird. Die blaue Markierung zeigt die bestätigte Lage. Die einzelnen Kacheln werden weiterhin auf Übereinstimmung und Schärfe geprüft.
 
 Der Firefox-Test in test/atlas-motion.test.js prüft eine Annäherung mit seitlicher Verschiebung. Nur die beiden Anfangspositionen sind bekannt. Anschließend muss der Tracker zwölf Kamerabilder zuordnen und bei Verdeckung oder veralteter Position aussetzen.
+
+### A4 ab v48 · Übersicht bei Gegenlicht
+
+Wenn eine helle Wand oder ein Fenster mit dem Papier verschmilzt, sucht die Übersicht zusätzlich nach vier kontrastreichen Kanten. Die Suche prüft A4-Proportionen, Papierfarbe und verteilte Druckspuren. Sie läuft nur, wenn die normale Erkennung kein passendes Blatt liefert. Bei großen überstrahlten Flächen ohne erkennbares Blatt erscheint ein Hinweis zum Gegenlicht. Die Vorschau und die Kameraeinstellungen bleiben unverändert.
+
+Für die erste Übersicht hilft es, das Blatt kurz vor einer dunkleren Fläche zu halten. Auch zwischen Oberkante und Bildrand muss etwas Hintergrund sichtbar bleiben.
