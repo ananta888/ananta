@@ -318,3 +318,13 @@ Der Firefox-Test in test/atlas-motion.test.js prüft eine Annäherung mit seitli
 Wenn eine helle Wand oder ein Fenster mit dem Papier verschmilzt, sucht die Übersicht zusätzlich nach vier kontrastreichen Kanten. Die Suche prüft A4-Proportionen, Papierfarbe und verteilte Druckspuren. Sie läuft nur, wenn die normale Erkennung kein passendes Blatt liefert. Bei großen überstrahlten Flächen ohne erkennbares Blatt erscheint ein Hinweis zum Gegenlicht. Die Vorschau und die Kameraeinstellungen bleiben unverändert.
 
 Für die erste Übersicht hilft es, das Blatt kurz vor einer dunkleren Fläche zu halten. Auch zwischen Oberkante und Bildrand muss etwas Hintergrund sichtbar bleiben.
+
+### A4 ab v49 · kleine Ausschnitte und durchscheinende Rückseiten
+
+Im Modus „Übersicht & Details“ beträgt die virtuelle Seitenbreite standardmäßig 3.360 Pixel (4.752 Pixel Höhe, rund 406 dpi). Die Optionen 2.100, 2.520 und 4.200 Pixel bleiben verfügbar. Bei knappen Speicherreserven hilft die kleinere Stufe. Die Leseebene für den laufenden OCR-Abgleich bleibt auf 2.520 Pixel Breite begrenzt. Die höhere Auflösung hilft nur, soweit die Kamera tatsächlich zusätzliche Details liefert.
+
+Bei einem schnellen Richtungswechsel vergleicht der Scanner auch gedrehte und unterschiedlich große Ausschnitte. Er prüft die beste Position anhand verteilter Merkmale. Ab 2,4-facher Vergrößerung kann ein vollständig sichtbares Viertel einer angeschnittenen Kachel aktualisiert werden. Voraussetzung sind eine bestätigte Lage, ausreichende Schärfe und passende Druckspuren. Orange bleibt eine vorläufige Schätzung.
+
+„Durchscheinen“ lässt sich vor dem Abschluss der Seite zwischen „Aus“, „Sanft“ und „Stark“ umschalten. Sanft ist voreingestellt. Der Filter wirkt auf die Bildvorschau und die fertige JPEG-Seite. Die interne Kamerakarte dient weiterhin als ungefilterte Quelle. Eine abgeschlossene JPEG-Seite lässt sich damit nicht rückwirkend ändern. Die starke Stufe kann auch blasse Vorderseitenschrift abschwächen. Bei schwach gedruckten Beträgen vor dem Abschluss mit „Aus“ vergleichen.
+
+ANANTA_TRAVEL_TEST=1 im lokalen Firefox-Test test/atlas-fixed.mjs liefert pro Video Zähler zu Positionsverfolgung, Teilflächen und Kartenaufbau. ANANTA_PAGE_WIDTH bestimmt die Breite. Die Kantenauswertung arbeitet auf einer gemeinsamen Breite von 2.520 Pixeln und zwei festen Textstreifen. Die Kennzahlen messen weder die exakte geometrische Lage noch korrekt gelesene Wörter.
