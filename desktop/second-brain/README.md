@@ -328,3 +328,9 @@ Bei einem schnellen Richtungswechsel vergleicht der Scanner auch gedrehte und un
 „Durchscheinen“ lässt sich vor dem Abschluss der Seite zwischen „Aus“, „Sanft“ und „Stark“ umschalten. Sanft ist voreingestellt. Der Filter wirkt auf die Bildvorschau und die fertige JPEG-Seite. Die interne Kamerakarte dient weiterhin als ungefilterte Quelle. Eine abgeschlossene JPEG-Seite lässt sich damit nicht rückwirkend ändern. Die starke Stufe kann auch blasse Vorderseitenschrift abschwächen. Bei schwach gedruckten Beträgen vor dem Abschluss mit „Aus“ vergleichen.
 
 ANANTA_TRAVEL_TEST=1 im lokalen Firefox-Test test/atlas-fixed.mjs liefert pro Video Zähler zu Positionsverfolgung, Teilflächen und Kartenaufbau. ANANTA_PAGE_WIDTH bestimmt die Breite. Die Kantenauswertung arbeitet auf einer gemeinsamen Breite von 2.520 Pixeln und zwei festen Textstreifen. Die Kennzahlen messen weder die exakte geometrische Lage noch korrekt gelesene Wörter.
+
+### A4 ab v50 · Näherkommen und Formularstruktur
+
+Zuerst das Blatt einmal mit Rand zeigen. Für die folgenden Nahaufnahmen reichen überlappende Ausschnitte mit erkennbaren Druckmerkmalen. Der Scanner prüft bei schnellen Bewegungen zusätzliche Größenwechsel in beide Richtungen. Er vergleicht den Vorschlag aus dem letzten Kamerabild mit dem Seitenbild. Bei wiederholten gleichartigen Zeilen hilft es, einen Spaltenwechsel oder den Zeilenanfang mit ins Bild zu nehmen.
+
+Die Layoutanalyse prüft angrenzende Zeilen zusammen, sucht auch nach schwachen Außenrahmen und folgt schrägen Kanten an unvollständig erfassten Tabellen. Durchgehende Trennlinien und wiederholte Textgrundlinien liefern unterschiedliche Hinweise. Die Zahl der Rechtecke ist deshalb kein Qualitätsmaß. Der lokale Test in test/atlas-motion.test.js prüft auch Ausschnitte ohne sichtbaren Papierrand, schnelle Zoomwechsel, unterbrochene Tabellen und freie Spaltenzwischenräume.
