@@ -99,7 +99,7 @@ index bfe3a73..1efb839 100644
   [...document.querySelectorAll('input[type="password"]')].some(x=>x.value.length>0);}
  let swRegistration=null;
 diff --git a/frontend/second-brain/camera.js b/frontend/second-brain/camera.js
-index ec45152..bd5cd56 100644
+index ec45152..af60cd8 100644
 --- a/frontend/second-brain/camera.js
 +++ b/frontend/second-brain/camera.js
 @@ -1,9 +1,101 @@
@@ -247,7 +247,7 @@ index ec45152..bd5cd56 100644
       if(!blob){
         const c=document.createElement("canvas");
         c.width=video.videoWidth;c.height=video.videoHeight;
-@@ -102,3 +200,14572 @@ window.SB_CAMERA=(()=>{
+@@ -102,3 +200,14627 @@ window.SB_CAMERA=(()=>{
   update();
   return {bind,stop,update,get active(){return !!stream}};
  })();
@@ -5798,12 +5798,57 @@ index ec45152..bd5cd56 100644
 +  const c=surface(w,h),g=c.getContext("2d");
 +  g.fillStyle="white";g.fillRect(0,0,w,h);g.imageSmoothingQuality="high";
 +  g.drawImage(image,x,y,width,height,pad*k,pad*k,width*k,height*k);
-+  return {id:a.id,w,h,c};
++  return {id:a.id,w,h,c,x,y,width,height};
 + }
-+ async function hybridBatch(image,result,valid,scheduled){
++ // Inverse mapping into the two retained grayscale exposures. Sample only
++ // inside the crop. Missing tile data stays white and cannot vote as ink.
++ function historyPNGs(s,region,W){
++  if(!s?.history)return [];
++  const {w,h,x,y,width,height}=region,c=surface(w,h),g=c.getContext("2d");
++  const frames=[g.createImageData(w,h),g.createImageData(w,h)],counts=[0,0];
++  for(const frame of frames)frame.data.fill(255);
++  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
++   const dx=(i+.5)*(width+16)/w-8,dy=(j+.5)*(height+16)/h-8;
++   if(dx<0||dy<0||dx>=width||dy>=height)continue;
++   const p=paperPoint(s,(x+dx)/W,(y+dy)/W);
++   const u=Math.floor(p.x*2520),v=Math.floor(p.y*2520);
++   if(u<0||u>=2520||v<0||v>=3564)continue;
++   const bank=s.history[Math.floor(v/198)*14+Math.floor(u/180)];
++   if(!bank)continue;
++   for(let z=0;z<Math.min(2,bank.length);z++){
++    const ink=bank[z][v%198*180+u%180],k=(j*w+i)*4,d=frames[z].data;
++    d[k]=d[k+1]=d[k+2]=ink;
++    if(ink<190)counts[z]++;
++   }
++  }
++  return frames.filter((_,i)=>counts[i]>w*h*.004).map(frame=>{
++   g.putImageData(frame,0,0);return c.toDataURL("image/png").split(",")[1];
++  });
++ }
++ function addNativeFields(result,cells){
++  if(!Array.isArray(cells)||cells.length>96)return;
++  for(const cell of cells){
++   if(!Array.isArray(cell)||cell.length!==4||!cell.every(Number.isInteger))continue;
++   const [l,t,r,b]=cell;
++   if(l<0||t<0||r>630||b>891||r-l<14||b-t<9)continue;
++   const field={x:(l+2)/630,t:(t+2)/630,r:(r-2)/630,b:(b-2)/630};
++   if(result.cells.some(([x,y,u,v])=>Math.min(r,u)-Math.max(l,x)>4&&Math.min(b,v)-Math.max(t,y)>4))continue;
++   result.cells.push(cell);
++   if(result.tiles.some(a=>blockOverlap(a,field)>.8))continue;
++   result.tiles.push({...field,id:result.tiles.length+1,type:"Formularfeld",rows:[field],h:field.b-field.t,
++    y:(field.t+field.b)/2,score:null,readings:[],results:[],checked:false});
++  }
++ }
++ async function hybridBatch(image,result,valid,scheduled,s){
++  let overview;
++  if(s&&valid()){
++   const page=surface(1260,1782);
++   page.getContext("2d").drawImage(image,0,0,1260,1782);
++   overview=page.toDataURL("image/png").split(",")[1];
++  }
 +  const picks=result.tiles.filter(a=>a.rows.length&&a.id<=4096).sort((a,b)=>
 +   Number(b.type==="Formularfeld")-Number(a.type==="Formularfeld")||(b.r-b.x)-(a.r-a.x));
-+  let size=0,pixels=0;
++  let size=overview?.length||0,pixels=0,historyPixels=0;
 +  const crops=[],sizes=new Map();
 +  for(const a of picks){
 +   if(!valid()||crops.length>=40)break;
@@ -5812,26 +5857,38 @@ index ec45152..bd5cd56 100644
 +   const {w,h,c,id}=region;
 +   const png=c.toDataURL("image/png").split(",")[1];
 +   if(!png||size+png.length>11500000)continue;
-+   size+=png.length;pixels+=w*h;crops.push({id,png});sizes.set(id,{w,h});scheduled.add(id);
++   size+=png.length;pixels+=w*h;
++   const prior=[];
++   if(s&&historyPixels+w*h<=5000000){
++    for(const frame of historyPNGs(s,region,image.width)){
++     if(historyPixels+w*h>5000000||size+frame.length>11500000)break;
++     prior.push(frame);historyPixels+=w*h;size+=frame.length;
++    }
++   }
++   crops.push(prior.length?{id,png,prior}:{id,png});sizes.set(id,{w,h});scheduled.add(id);
 +  }
 +  if(!valid()||!crops.length)return null;
 +  el("hybrid-info").textContent="Lokale Bridge · "+crops.length+" Ausschnitte in Prüfung";
-+  const answer=await sendHybrid({crops},valid);
++  const answer=await sendHybrid(overview?{crops,overview}:{crops},valid);
 +  if(!valid()||!answer?.results)return null;
 +  const blocks=new Map();
 +  for(const [id,{w,h}] of sizes){
 +   const pair=answer.results[id];
 +   if(!Array.isArray(pair)||pair.length!==2)continue;
 +   const views=pair.map(lines=>nativeLines(lines,w,h)).filter(Boolean);
-+   if(views.length)blocks.set(id,{w,h,views});
++   if(views.length)blocks.set(id,{w,h,views,extra:nativeLines(answer.extra?.[id],w,h)});
 +  }
 +  if(!blocks.size)return null;
-+  result.hybrid={sent:crops.length,bytes:size,returned:blocks.size,used:0,confirmed:0,ms:Number(answer.ms)||0};
++  const before=result.cells.length;
++  addNativeFields(result,answer.cells);
++  result.hybrid={fields:result.cells.length-before,sr:Number(answer.sr)||0,pp:Number(answer.pp)||0,detected:answer.cells?.length||0,sent:crops.length,bytes:size,returned:blocks.size,used:0,confirmed:0,ms:Number(answer.ms)||0};
 +  el("hybrid-info").textContent="Lokale Bridge · "+blocks.size+" Blöcke gelesen";
 +  return blocks;
 + }
 + function nativeChoice(block,X,Y,result){
 +  const {w,h,views}=block;
++  if(block.extra)for(const item of tokenLines(block.extra,w,h,X,Y).flatMap(a=>a.items))
++   (result.nativeWords??=[]).push({...item,source:"ppocr"});
 +  const options=views.map((data,i)=>{
 +   const items=tokenLines(data,w,h,X,Y).flatMap(a=>a.items);
 +   for(const item of items)(result.nativeWords??=[]).push({...item,source:"native"+i});
@@ -5860,8 +5917,8 @@ index ec45152..bd5cd56 100644
 +   if(s.hyLive)await Promise.race([s.hyLive,new Promise(ok=>setTimeout(ok,2200))]);
 +   if(valid()){
 +    let timer,expired=false;
-+    pending=Promise.race([hybridBatch(image,result,()=>!expired&&valid(),scheduled),new Promise(resolve=>{
-+     timer=setTimeout(()=>{expired=true;resolve(null)},18000);
++    pending=Promise.race([hybridBatch(image,result,()=>!expired&&valid(),scheduled,s),new Promise(resolve=>{
++     timer=setTimeout(()=>{expired=true;resolve(null)},45000);
 +    })]).catch(()=>null).finally(()=>clearTimeout(timer)).then(blocks=>{
 +     if(!valid())return null;
 +     if(!blocks)el("hybrid-info").textContent="Bridge nicht verfügbar · Browser liest weiter";
@@ -5869,17 +5926,15 @@ index ec45152..bd5cd56 100644
 +    });
 +   }
 +  }
++  // Include new cells in the same OCR pass.
++  if(pending){native=await pending;pending=null;if(!live())return null}
 +  const total=result.tiles.length;el("map").hidden=true;
 +  const fullLines=formRows(projected(data,small.width,small.height));
 +  el("angle").textContent="Abschluss · "+image.width+" × "+image.height+" px";
 +  motion(total+" Blöcke · "+result.cells.length+" Tabellenfelder auf der letzten Seite");
 +  const crop=surface(1,1);
-+  // Overlap native work with local reads. Preserve the page's original
-+  // block list and reading order regardless of request completion order.
-+  const work=pending?result.tiles.slice().sort((a,b)=>Number(scheduled.has(a.id))-Number(scheduled.has(b.id))):result.tiles;
 +  let completed=0;
-+  for(const a of work){
-+   if(pending&&scheduled.has(a.id)){native=await pending;pending=null}
++  for(const a of result.tiles){
 +   completed++;
 +   if(!live())return null;
 +   const pad=8,x=Math.max(0,Math.floor(a.x*image.width)),y=Math.max(0,Math.floor(a.t*image.width));
@@ -6125,7 +6180,7 @@ index ec45152..bd5cd56 100644
 +   const fallback=hybrid.checked&&!page.hybrid;
 +   if(stream)stop();
 +   if(fallback)el("hybrid-info").textContent="Letzte Seite · Browser ohne Bridge";
-+   if(page.hybrid)el("hybrid-info").textContent="Letzte Seite · "+page.hybrid.returned+" lokal geprüft · "+page.hybrid.used+" übernommen · "+page.hybrid.confirmed+" Wörter bestätigt";
++   if(page.hybrid)el("hybrid-info").textContent="Letzte Seite · "+page.hybrid.returned+" lokal geprüft · "+page.hybrid.used+" übernommen · "+page.hybrid.confirmed+" Wörter bestätigt · "+page.hybrid.sr+" Mehrbildblöcke · "+page.hybrid.fields+" neue Felder · PP-OCR "+page.hybrid.pp+" Wörter";
 +   const open=finished.tiles.filter(a=>!blockDone(a,Number(target.value))).length;
 +   note.textContent=(finished.wordStats?.stopped?"Einzelprüfung vorzeitig beendet. ":"")+(finished.wordStats?finished.wordStats.confirmed+" / "+finished.wordStats.weak+" nachgelesene Wörter und Zahlen im Ziel · "+finished.wordStats.enhanced+" Zeichen für OCR geschärft · ":"")+finished.tiles.length+" Blöcke einzeln geprüft · "+open+" offen. Text und Formular prüfen. Noch nicht gesendet.";
 +   return;
@@ -14821,16 +14876,16 @@ index ec45152..bd5cd56 100644
 +}
 +
 diff --git a/frontend/second-brain/index.html b/frontend/second-brain/index.html
-index 8dd7755..fc77301 100644
+index 8dd7755..67ec66d 100644
 --- a/frontend/second-brain/index.html
 +++ b/frontend/second-brain/index.html
 @@ -1,5 +1,41 @@
  <!DOCTYPE html>
 -<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><main hidden><section id="scanner-panel"><div id="docBar"><button class="main" id="open">Eigene Datei öffnen</button><input accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" hidden="" id="capture" multiple="" type="file"/><span id="docHint">Privat · Original unverändert</span><span id="currentDoc">Noch kein Dokument</span><button id="storage-shortcut">Ans Second Brain</button><button class="" id="camera-start">Kamera starten</button><button class="" disabled="" id="camera-stop">Kamera stoppen</button><button class="" disabled="" id="camera-switch">Front / Rückseite</button><button class="main" disabled="" id="camera-snapshot">● Foto aufnehmen</button><button class="" disabled="" id="camera-retake">Letztes Foto neu aufnehmen</button><button hidden="" id="add-page">Ausgewählte Seite(n) hinzufügen</button><small id="camera-resolution">Originalauflösung nach Kamerastart sichtbar</small></div><div id="camera-status" role="status">Bereit. Die Kamera bleibt aus, bis du sie startest.</div><div id="work">
-+<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css?v=52" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><section id="series" hidden aria-label="Live-Scan">
++<html lang="de"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Privates Second Brain · Beleglabor</title><link href="manifest.webmanifest" rel="manifest"/><link href="style.css?v=53" rel="stylesheet"/></head><body><nav id="private-nav"><b>SECOND BRAIN · Beleglabor</b><div id="areas"><button aria-pressed="true" id="nav-scan">OCR-Labor</button><button aria-pressed="false" id="nav-storage">Ablage</button><button aria-pressed="false" id="nav-documents">Dokumente</button><button aria-pressed="false" id="nav-research">Agenten</button><button hidden aria-pressed="false" id="nav-vault">Tresor</button></div><div class="row"><span id="release-badge">Meet · Dunkles Beleglabor</span><button id="update-app" type="button">Aktualisieren</button></div></nav><div id="workspace-status"><span id="secure"></span><span id="update-status" role="status"></span><span id="capture-status" role="status"></span></div><section id="series" hidden aria-label="Live-Scan">
 + <div class="batch-head"><strong id="batch-count">0 Seiten</strong><select id="batch-mode" aria-label="Dokumentaufteilung"><option value="all">Ein mehrseitiges Dokument</option><option value="each">Ein Dokument pro Blatt</option></select></div>
 + <div id="batch-quality"><select aria-label="Erkennung" id="batch-engine"><option selected value="atlas">Übersicht &amp; Details</option><option value="multi">Mehrfachaufnahme</option><option value="fast">Schnell · Einzelbild</option></select><select id="batch-bleed" aria-label="Durchscheinende Rückseite dämpfen" hidden><option value="0">Durchscheinen · aus</option><option value="1" selected>Durchscheinen · sanft</option><option value="2">Durchscheinen · stark</option></select><select id="batch-pixels" aria-label="Virtuelle A4-Auflösung" hidden><option value="2100">254 dpi · 2.100 × 2.970</option><option value="2520">305 dpi · 2.520 × 3.564</option><option value="3360" selected>406 dpi · 3.360 × 4.752</option><option value="4200">508 dpi · 4.200 × 5.940 · hoher Speicherbedarf</option></select><select id="batch-timing" aria-label="Zeitpunkt der Texterkennung" hidden><option selected value="live">Live-OCR mit Wortankern</option><option value="end">Erst Bild · OCR beim Prüfen</option></select><select id="batch-target" aria-label="Ziel für OCR-Konfidenz"><option value="85">Ziel 85 %</option><option value="90">Ziel 90 %</option><option value="95">Ziel 95 %</option><option value="75">Ziel 75 %</option></select></div>
-+ <div id="batch-hybrid-panel" hidden><label><input id="batch-hybrid" type="checkbox" autocomplete="off"> Hybrid-OCR · lokale Bridge</label> <small id="batch-hybrid-info" role="status">Nur Browser</small><br><small>Ausgewählte Ausschnitte der A4-Seite gehen verschlüsselt an deine gekoppelte Bridge. Bei Live-OCR auch während des Scans. Keine Cloud-KI. Ohne Verbindung liest der Browser weiter.</small></div>
++ <div id="batch-hybrid-panel" hidden><label><input id="batch-hybrid" type="checkbox" autocomplete="off"> Hybrid-OCR · lokale Bridge</label> <small id="batch-hybrid-info" role="status">Nur Browser</small><br><small>Ausgewählte Ausschnitte, frühere Detailaufnahmen und beim Prüfen eine verkleinerte Seitenübersicht gehen verschlüsselt an deine lokale Bridge für OpenCV und PP-OCRv5. Bei Live-OCR auch während des Scans. Keine Cloud-KI. Ohne Verbindung liest der Browser weiter.</small></div>
 + <div class="batch-actions"><select id="batch-facing" aria-label="Kamera"><option value="environment">Rückkamera</option><option value="user">Frontkamera / Webcam</option></select></div>
 + <div id="viewfinder">
 +  <video id="batch-video" autoplay muted playsinline hidden></video>
@@ -14844,7 +14899,7 @@ index 8dd7755..fc77301 100644
 + <div class="batch-actions"><button type="button" hidden id="batch-light">Dauerlicht</button><button class="main" id="batch-start">Live-Scan starten</button><button id="batch-atlas-record" hidden>Mit Testvideo starten</button><button id="batch-stop" hidden>Serie beenden &amp; prüfen</button><button type="button" hidden id="batch-atlas-detail">2. Durchgang · Details</button><button class="main" hidden id="batch-atlas-finish">Seite übernehmen</button><button id="batch-word-skip" type="button" hidden>Einzelprüfung beenden</button><button id="batch-strip-reset" hidden>Blatt neu beginnen</button><button id="batch-review" hidden>Prüfen</button></div>
 + <div id="batch-codes" role="status" hidden></div>
 + <small id="batch-resolution" hidden></small>
-+ <section hidden id="batch-build" aria-label="A4 Live-Aufbau"><div><div class="paper-tools"><strong id="batch-sheet-name">A4 Live · v52</strong><button id="batch-original" type="button" aria-pressed="false">Original</button><button type="button" id="batch-overlay" aria-pressed="true" hidden>Rahmen</button><button id="batch-zoom" type="button" aria-label="Formular vergrößern">⤢</button></div><canvas id="batch-strip-progress" width="1260" height="1782" aria-label="DIN A4 mit positionsgetreuem OCR-Text"></canvas></div><div class="diagnostics"><div id="batch-angle">Neigung · —</div><strong id="batch-motion">Oberkante zeigen</strong><div id="batch-stats"></div><div id="batch-map" hidden><div id="batch-bands" aria-label="Blatt von oben nach unten"></div><small id="batch-map-hint"></small><div id="batch-zone-status"></div><div hidden id="batch-block-list" aria-label="Offene OCR-Blöcke"></div></div><section id="batch-block-review" hidden><strong id="batch-block-count"></strong><small>Pro Block zählt die schwächste gelesene Zeile. Wähle einen Rahmen oder einen Eintrag.</small><div id="batch-word-detail" hidden></div><div id="batch-block-results"></div></section><details hidden id="batch-sentences"><summary>Absätze &amp; Sätze</summary><div id="batch-reading"></div></details><div class="paper-tools"><strong>Zeilenanalyse</strong><button id="batch-filter" type="button" aria-pressed="false">Nur prüfen</button></div><div id="batch-lines" aria-label="Bisher erkannter Text"></div></div></section>
++ <section hidden id="batch-build" aria-label="A4 Live-Aufbau"><div><div class="paper-tools"><strong id="batch-sheet-name">A4 Live · v53</strong><button id="batch-original" type="button" aria-pressed="false">Original</button><button type="button" id="batch-overlay" aria-pressed="true" hidden>Rahmen</button><button id="batch-zoom" type="button" aria-label="Formular vergrößern">⤢</button></div><canvas id="batch-strip-progress" width="1260" height="1782" aria-label="DIN A4 mit positionsgetreuem OCR-Text"></canvas></div><div class="diagnostics"><div id="batch-angle">Neigung · —</div><strong id="batch-motion">Oberkante zeigen</strong><div id="batch-stats"></div><div id="batch-map" hidden><div id="batch-bands" aria-label="Blatt von oben nach unten"></div><small id="batch-map-hint"></small><div id="batch-zone-status"></div><div hidden id="batch-block-list" aria-label="Offene OCR-Blöcke"></div></div><section id="batch-block-review" hidden><strong id="batch-block-count"></strong><small>Pro Block zählt die schwächste gelesene Zeile. Wähle einen Rahmen oder einen Eintrag.</small><div id="batch-word-detail" hidden></div><div id="batch-block-results"></div></section><details hidden id="batch-sentences"><summary>Absätze &amp; Sätze</summary><div id="batch-reading"></div></details><div class="paper-tools"><strong>Zeilenanalyse</strong><button id="batch-filter" type="button" aria-pressed="false">Nur prüfen</button></div><div id="batch-lines" aria-label="Bisher erkannter Text"></div></div></section>
 + <section id="batch-clip"><label><input id="batch-clean" type="checkbox" checked> Testvideo ohne Markierungen im Kamerabild</label> <button type="button" id="batch-record" disabled>Testvideo aufnehmen</button> <span id="batch-rec-state" role="status">Nach Kamerastart · lokal, ohne Ton · max. 90 s</span><small>Kamera, A4-Aufbau und erkannter Text. Kein automatischer Upload.</small><div hidden id="batch-export"><video id="batch-film" controls playsinline></video><a id="batch-webm">Video speichern</a> <a id="batch-vtt">Untertitel speichern</a> <button type="button" id="batch-discard">Clip verwerfen</button><small>Zum Auswerten die gespeicherte WebM-Datei hier im Chat anhängen.</small></div></section>
 + <div id="batch-strategy"><label>Jev <select id="batch-jev-mode" autocomplete="off"><option value="metrics">Nur Messwerte</option><option value="image">Bild</option><option value="image-ocr">Bild + OCR</option></select></label>
 + <small id="batch-disclosure"></small>
@@ -14873,10 +14928,10 @@ index 8dd7755..fc77301 100644
  <div class="row" id="exportRow"><button id="copy">Kopieren</button><button class="main" id="save">Ans Second Brain</button></div>
 -</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js"></script><script src="geometry.js"></script><script defer="" src="relay-client.js"></script><script defer="" src="app.js"></script></body></html>
 \ No newline at end of file
-+</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js?v=52"></script><script src="geometry.js"></script><script defer="" src="relay-client.js?v=52"></script><script defer="" src="app.js?v=52"></script></body></html>
++</article></div></section><section hidden="" id="storage-panel"><article class="storage"><h2>Ans Second Brain übertragen</h2><p>Standard: direkt über die private Verbindung, ohne Passwort. Ist das Framework nicht erreichbar, bleibt dein Scan auf diesem Gerät und wird beim nächsten Verbindungsversuch übertragen. Bis dahin ist er ohne zusätzliche Paketverschlüsselung im Konto-/Raum-Speicher dieses Browsers gespeichert; die Übertragung ist immer Ende-zu-Ende verschlüsselt.</p><div id="storage-draft"></div><button class="main" id="send-direct">Jetzt übertragen / offline vormerken</button><details><summary>Erweiterte Einstellungen</summary><label><input id="optional-encryption" type="checkbox"/> Zusätzliche Paketverschlüsselung (manueller Export statt Direktübertragung)</label><div id="encryption-fields" hidden><label>Passphrase (mindestens 12 Zeichen)<input autocomplete="new-password" id="pass" minlength="12" type="password"/></label><label>Passphrase wiederholen<input autocomplete="new-password" id="repeat" type="password"/></label><button id="encrypt">Verschlüsseln &amp; offline merken</button></div><p>Verschlüsselte alte Pakete bleiben unverändert. Nur verschlüsselte Pakete lassen sich manuell exportieren.</p></details><label>Bestätigten Importbeleg (.sbreceipt) laden<input accept=".sbreceipt,application/json" id="receipt" type="file"/></label><button id="verify-receipt">Importbeleg prüfen</button><div id="queue"></div></article></section><section hidden id="documents-panel"><article class="storage"><h2>Meine Dokumente</h2><p>Persönliche Framework-Ablage. Nur du siehst hier Dokumente und Quellen. Dokumente werden Ende-zu-Ende verschlüsselt direkt an dein Framework übertragen; andere Raumteilnehmer können sie nicht sehen.</p><div class="row"><input id="document-filter" type="search" placeholder="Absender, Betreff oder Dateiname filtern" aria-label="Dokumente filtern"/><button type="button" id="documents-refresh">Aktualisieren</button></div><div id="documents-status" role="status"></div><div id="private-documents"></div><div id="private-detail"></div></article></section><section hidden id="research-panel"><article class="storage"><h2>Meine Second-Brain-Agenten</h2><p>Private Quellenrecherche auf deinem Framework. Ende-zu-Ende verschlüsselte Quellenübertragung nur an dich, keine Cloud-KI und keine erfundene Modellantwort. Quellen werden nur in dieser persönlichen Ansicht angezeigt.</p><label>Frage zu deinen Dokumenten<input id="private-question" type="search" maxlength="500" placeholder="Welche Frist steht in meinem Schreiben?"></label><div class="agents"><button type="button" data-private-agent="Ananta">Ananta · Überblick</button><button type="button" data-private-agent="Infinity">Infinity · Details</button><button type="button" data-private-agent="Luna">Luna · kritisch prüfen</button></div><div id="private-query-status" role="status"></div><div id="private-results"></div></article></section><section hidden id="vault-section"></section></main><footer>Privater Betrieb · Ende-zu-Ende verschlüsselte Übertragung · keine Cloud-KI</footer><script src="ocr/tesseract.min.js"></script><script src="ocr.js"></script><script src="camera.js?v=53"></script><script src="geometry.js"></script><script defer="" src="relay-client.js?v=53"></script><script defer="" src="app.js?v=53"></script></body></html>
 \ No newline at end of file
 diff --git a/frontend/second-brain/relay-client.js b/frontend/second-brain/relay-client.js
-index f76af6c..55ad23d 100644
+index f76af6c..e544214 100644
 --- a/frontend/second-brain/relay-client.js
 +++ b/frontend/second-brain/relay-client.js
 @@ -40,7 +40,7 @@ window.createSecondBrainRelay=async function(){
@@ -14896,7 +14951,7 @@ index f76af6c..55ad23d 100644
        pending={id,token:requestToken};
        const accepted=await api("requests",{id,senderKey:{kty:sender.kty,crv:sender.crv,x:sender.x,y:sender.y,ext:true},iv:b64(iv),ciphertext:b64(new Uint8Array(sealed))});
        for(let attempts=0;attempts<480&&Date.now()<accepted.expiresAt;attempts++){
-+        if(action==="capture/hybrid"&&(!allowed()||attempts>=64)){
++        if(action==="capture/hybrid"&&(!allowed()||attempts>=176)){
 +          await api("requests/"+id+"/cancel",{}).catch(()=>{});
 +          throw Error("Lokale Prüfung beendet");
 +        }
@@ -14908,18 +14963,18 @@ index f76af6c..55ad23d 100644
            return value.body;
          }
 -        await new Promise(r=>setTimeout(r,2000));
-+        await new Promise(r=>setTimeout(r,(action==="capture/preview"||action==="capture/strategy"||action==="capture/hybrid")&&attempts<(action==="capture/hybrid"?64:18)?250:2000));
++        await new Promise(r=>setTimeout(r,(action==="capture/preview"||action==="capture/strategy"||action==="capture/hybrid")&&attempts<(action==="capture/hybrid"?176:18)?250:2000));
        }
        throw new Error("Framework-Antwort noch nicht bestätigt. Scan bleibt auf diesem Gerät gespeichert.");
      }finally{busy=false;pending=null}
 diff --git a/frontend/second-brain/release.json b/frontend/second-brain/release.json
-index 7e60a8d..7c8992c 100644
+index 7e60a8d..ff784f5 100644
 --- a/frontend/second-brain/release.json
 +++ b/frontend/second-brain/release.json
 @@ -1 +1 @@
 -{"version": 12, "label": "Meet-Beleglabor"}
 \ No newline at end of file
-+{"version":52,"label":"A4 · Hybrid-OCR mit lokaler Bridge"}
++{"version":53,"label":"A4 · OpenCV und PP-OCRv5"}
 diff --git a/frontend/second-brain/style.css b/frontend/second-brain/style.css
 index 8964cd7..1035fa5 100644
 --- a/frontend/second-brain/style.css
@@ -15067,13 +15122,13 @@ index 8964cd7..1035fa5 100644
 +#batch-block-results button[aria-pressed=true]{border-color:#72e8c2;background:#164a49}
 +#batch-block-results span{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400;line-height:1.4}
 diff --git a/frontend/second-brain/sw.js b/frontend/second-brain/sw.js
-index d4a66d5..8cdc52e 100644
+index d4a66d5..fba2606 100644
 --- a/frontend/second-brain/sw.js
 +++ b/frontend/second-brain/sw.js
 @@ -1 +1,22 @@
 -const C="sb-meet-static-v12";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js","relay-client.js","style.css","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 \ No newline at end of file
-+const C="sb-meet-static-v52";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js?v=52","relay-client.js?v=52","style.css?v=52","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js?v=52","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
++const C="sb-meet-static-v53";const LOCAL=new URL(self.location.href).searchParams.get("local")==="1";const ASSETS=["./","app.js?v=53","relay-client.js?v=53","style.css?v=53","manifest.webmanifest","icon192.png","icon512.png","ocr.js","camera.js?v=53","geometry.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-lstm.wasm.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/deu.traineddata.gz","ocr/eng.traineddata.gz"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/api/"))return;if(!ASSETS.some(x=>new URL(x,self.registration.scope).pathname===u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
 +// One-use local downloads. No storage or fetch to a server.
 +const downloads=new Map();
 +self.addEventListener("message",e=>{
@@ -15836,10 +15891,10 @@ index f8520f8..779569b 100644
        catch (error) { this.release(pc, sender); throw error; }
 diff --git a/test/atlas-motion.test.js b/test/atlas-motion.test.js
 new file mode 100644
-index 0000000..b51159e
+index 0000000..c8f23b5
 --- /dev/null
 +++ b/test/atlas-motion.test.js
-@@ -0,0 +1,1064 @@
+@@ -0,0 +1,1089 @@
 +import {firefox} from "playwright";
 +import {readFileSync} from "node:fs";
 +import test from "node:test";
@@ -16903,6 +16958,31 @@ index 0000000..b51159e
 + assert.equal(button.textContent,"Dauerlicht testen");
 + await button.onclick();assert.match(info.textContent,/abgelehnt/);
 + control.reset();assert.equal(info.hidden,true);
++});
++
++test("OpenCV fields are bounded, deduplicated and enter the final OCR work list",()=>{
++ const fragment=src.slice(src.indexOf(" function addNativeFields("),src.indexOf(" async function hybridBatch("));
++ const add=new Function("blockOverlap",fragment+";return addNativeFields")(()=>0);
++ const result={cells:[[12,12,72,48]],tiles:[]};
++ add(result,[[10,11,70,50],[-3,55,50,87],[12,55,72,87],[12,55,72,87],[15,875,103,920]]);
++ assert.deepEqual(result.cells,[[12,12,72,48],[12,55,72,87]]);
++ assert.equal(result.tiles.length,1);
++ assert.equal(result.tiles[0].type,"Formularfeld");
++ assert.equal(result.tiles[0].checked,false);
++});
++
++test("History samples come only from the registered area, missing frames stay empty",()=>{
++ const fragment=src.slice(src.indexOf(" function historyPNGs("),src.indexOf(" function addNativeFields("));
++ let snapshots=[];
++ const surface=(width,height)=>({getContext:()=>({createImageData:()=>({data:new Uint8ClampedArray(width*height*4)}),
++  putImageData:frame=>snapshots.push(frame.data)}),toDataURL:()=>"data:image/png;base64,abc"});
++ const read=new Function("surface","paperPoint",fragment+";return historyPNGs")(surface,(_,x,y)=>({x,y}));
++ const region={x:0,y:0,w:48,h:48,width:32,height:32};
++ const pixels=new Uint8Array(180*198).fill(42);
++ assert.equal(read({history:[[pixels]]},region,2520).length,1);
++ assert.equal(snapshots[0][0],255);
++ assert.equal(snapshots[0][4*(9*48+9)],42);
++ assert.deepEqual(read({history:[[pixels]]},{...region,x:190},2520),[]);
 +});
 diff --git a/test/atlas-replay.js b/test/atlas-replay.js
 new file mode 100644
@@ -18085,7 +18165,7 @@ index 0000000..8c8650e
 +await b.close();for(const [skew,angle,measured,residual] of values){if(!Number.isFinite(residual)||Math.abs(residual)>.5)throw Error(JSON.stringify({skew,angle,measured,residual}))}
 diff --git a/test/atlas-fixed.mjs b/test/atlas-fixed.mjs
 new file mode 100644
-index 0000000..03a6d54
+index 0000000..4bb22e0
 --- /dev/null
 +++ b/test/atlas-fixed.mjs
 @@ -0,0 +1,308 @@
@@ -18129,7 +18209,7 @@ index 0000000..03a6d54
 +  if(!ref)throw Error("Paired replay needs a local reference");
 +  await page.exposeFunction("localOCR",payload=>new Promise((resolve,reject)=>{
 +   const child=spawn("python3",["-c","import json,sys; from scan_hybrid import analyze; print(json.dumps(analyze(json.load(sys.stdin))))"],
-+    {cwd:process.env.ANANTA_BRIDGE_DIR,stdio:["pipe","pipe","ignore"],timeout:35000});
++    {cwd:process.env.ANANTA_BRIDGE_DIR,stdio:["pipe","pipe","ignore"],timeout:45000});
 +   const chunks=[];
 +   child.on("error",reject);
 +   child.stdout.on("data",buf=>chunks.push(buf));

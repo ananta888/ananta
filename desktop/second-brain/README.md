@@ -361,3 +361,19 @@ ANANTA_ATLAS_LIVE=1 ANANTA_PAGE_WIDTH=3360 node test/atlas-fixed.mjs
 ```
 
 Für Live-Video die Rückkamera auswählen. „Dauerlicht testen“ erscheint bei unklarer Unterstützung. „Licht angefordert“ bedeutet, dass die Kamera den tatsächlichen Zustand nicht bestätigt hat. Bei Problemen die Kamera stoppen und eine andere Rückkamera wählen. Fotoblitz gilt nur für Einzelfotos.
+
+### Ab v53 · OpenCV und PP-OCRv5 in der lokalen Abschlussprüfung
+
+Für „Übersicht & Details“ die Hybrid-OCR vor dem Prüfen aktivieren. Der Browser überträgt zusätzlich eine verkleinerte Übersicht der ganzen Seite (1260 × 1782 Pixel) und pro ausgewähltem Ausschnitt bis zu zwei frühere Graustufenbilder aus dem Kachelspeicher. Verschiedene Kacheln können von unterschiedlichen Zeitpunkten stammen. Die Daten gehen über die verschlüsselte Meet-Kopplung an die eigene Bridge. Während des Live-Scans bleibt die schnelle Einzelblockprüfung aus v52 aktiv.
+
+OpenCV erkennt geschlossene Felder anhand langer waagerechter und senkrechter Linien. Zusätzliche Felder ohne Überschneidung mit vorhandenen Zellen gelangen in die OCR-Liste. Für die mehrbildbasierte Superresolution verfolgt die Bridge Schriftmerkmale vorwärts und rückwärts und korrigiert eine zweifach vergrößerte Schätzung durch drei Rückprojektionen. Die ursprüngliche Helligkeit je Pixel bleibt dabei der Anker. Nur passende Aufnahmen liefern Korrekturen. Die hochaufgelösten Ausschnitte dienen der Texterkennung. Das gespeicherte Original behält die Auflösung und Pixel des Browser-Scans.
+
+Die lokale CPU liest bis zu 192 unsichere Wortpositionen zusätzlich mit dem Modell latin_PP-OCRv5_rec_mobile über ONNX Runtime. Die Zahl in der Anzeige zählt verwertbare Vorschläge vor der Abstimmung. Ziffernkonflikte benötigen weiterhin zusätzliche Evidenz. Die Bridge rechnet in einem separaten Prozess mit Zeitlimit. Bei Ausfall setzt der Browser seine eigene Prüfung fort.
+
+**Einrichtung auf Ubuntu mit Python 3.12**
+
+1. Den kumulativen Patch scan-hybrid.patch auf Letters 4372304 anwenden. Bei vorhandenem v52-Patch nur die Differenz zwischen den beiden gepatchten Ständen übernehmen. Die v52-Abhängigkeiten bleiben erforderlich.
+2. Im Ananta-Repository als Benutzer des Dienstes `sh desktop/second-brain/install-scan-detail.sh` ausführen. Das Skript benötigt python3-venv und curl. Es installiert die Abhängigkeiten isoliert in ~/.local/share/ananta-ocr und prüft das Modell gegen die Prüfsumme aus der RapidOCR-Modellliste 3.10.1.
+3. In meet_bridge die oben genannten Tests und `~/.local/share/ananta-ocr/env/bin/python -m unittest test_scan_detail` ausführen. Anschließend den lokalen Bridge-Dienst neu starten.
+
+Der v52-Paarvergleich erfasst nun auch die Anzahl der fusionierten Blöcke, der erkannten und ergänzten Felder sowie der PP-OCR-Vorschläge. Für die Auswertung die Treffer gegen eine unabhängige Textreferenz vergleichen. Die Vorschlagsanzahl allein sagt nichts über die Lesegenauigkeit aus.

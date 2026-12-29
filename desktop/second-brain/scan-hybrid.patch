@@ -14,10 +14,10 @@ index 5938e64..d24c112 100755
              body=decide(request["payload"])
 diff --git a/meet_bridge/scan_hybrid.py b/meet_bridge/scan_hybrid.py
 new file mode 100644
-index 0000000..a2161f5
+index 0000000..a799e4d
 --- /dev/null
 +++ b/meet_bridge/scan_hybrid.py
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,94 @@
 +"""Ephemeral OCR of selected A4 regions. No network, filenames or document logs."""
 +import base64
 +import io
@@ -85,7 +85,20 @@ index 0000000..a2161f5
 +
 +def analyze(payload):
 +    start=time.monotonic()
-+    regions=decode(payload)
++    if isinstance(payload,dict) and "overview" in payload:
++        import json
++        from pathlib import Path
++        runtime=Path.home()/".local/share/ananta-ocr/env/bin/python"
++        worker=Path(__file__).with_name("scan_detail.py")
++        if not runtime.exists():
++            raise ValueError("Missing local OCR environment")
++        proc=subprocess.run([str(runtime),str(worker)],input=json.dumps(payload).encode(),
++            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=40,check=True)
++        return json.loads(proc.stdout)
++    return read_regions(decode(payload),start)
++
++
++def read_regions(regions,start):
 +    groups=[]
 +    for item in sorted(regions.items(),key=lambda z:z[1].width):
 +        if not groups or sum(p.height+40 for _,p in groups[-1])+item[1].height>3000 or item[1].width>2.4*groups[-1][0][1].width:
@@ -146,3 +159,246 @@ index 0000000..2b993b9
 +        self.assertEqual(analyze({"crops":[{"id":1,"png":png()}]})["results"],{})
 +
 +if __name__=="__main__":unittest.main()
+diff --git a/meet_bridge/scan_detail.py b/meet_bridge/scan_detail.py
+new file mode 100644
+index 0000000..0245a0a
+--- /dev/null
++++ b/meet_bridge/scan_detail.py
+@@ -0,0 +1,177 @@
++"""One private CPU worker per review. Input and results stay on pipes."""
++import base64
++import io
++import json
++import sys
++import time
++from pathlib import Path
++
++import cv2 as cv
++import numpy as np
++import onnxruntime as rt
++from PIL import Image
++from scan_hybrid import decode, read_regions
++
++cv.setNumThreads(1)
++
++
++def plane(encoded, size):
++    if not isinstance(encoded, str):
++        raise ValueError()
++    with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True)), formats=["PNG"]) as im:
++        if im.size != size or im.is_animated:
++            raise ValueError()
++        return np.array(im.convert("L"))
++
++
++def form_cells(gray):
++    # Extract the white interiors enclosed by long, perpendicular strokes.
++    ink = cv.adaptiveThreshold(gray, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 12)
++    def rules(length, vertical):
++        def kernel(n):
++            return np.ones((n, 1) if vertical else (1, n), np.uint8)
++        joined = cv.morphologyEx(ink, cv.MORPH_CLOSE, kernel(5))
++        return cv.morphologyEx(joined, cv.MORPH_OPEN, kernel(length))
++    hor, ver = rules(43, False), rules(24, True)
++    grid = cv.dilate(hor | ver, np.ones((5, 5), np.uint8))
++    _, _, stats, _ = cv.connectedComponentsWithStats(255-grid, connectivity=4)
++    cells = []
++    for x, y, w, h, area in stats[1:].tolist():
++        if x < 5 or y < 5 or w < 24 or h < 13 or h > 590 or area < w*h*.9:
++            continue
++        def coverage(mask):
++            return (mask.max(axis=0) > 0).mean()
++        if min(coverage(hor[i-5:i+6, x:x+w]) for i in [y, y+h]) < .79:
++            continue
++        if min(coverage(ver[y:y+h, i-5:i+6].T) for i in [x, x+w]) < .72:
++            continue
++        cells.append([(x-2)//2, (y-2)//2, (x+w+2)//2, (y+h+2)//2])
++    return cells[:96]
++
++
++def reconstruct(base, priors):
++    # Solve local displacements at text corners. Interpolate only supported
++    # matches. Correct a 2x estimate by back-projecting measured residuals.
++    h, w = base.shape
++    if not priors or min(h,w) < 22:
++        return base, False
++    pts = cv.goodFeaturesToTrack(base, 420, .012, 5, blockSize=5)
++    if pts is None or len(pts) < 5:
++        return base, False
++    big = cv.resize(base, (2*w,2*h), interpolation=cv.INTER_CUBIC).astype(np.float32)
++    y,x = np.indices((h,w), dtype=np.float32)
++    views = []
++    for old in priors:
++        nxt, ok, err = cv.calcOpticalFlowPyrLK(base, old, pts, None, winSize=(17,17), maxLevel=2)
++        back, valid, _ = cv.calcOpticalFlowPyrLK(old, base, nxt, None, winSize=(17,17), maxLevel=2)
++        delta = (nxt-pts).reshape(-1,2)
++        good = ((ok & valid).ravel()>0) & (err.ravel()<39) & (np.linalg.norm(back-pts,axis=2).ravel()<.75) & (np.linalg.norm(delta,axis=1)<8)
++        if good.sum()<4:
++            continue
++        flow = np.zeros((h,w,3),np.float32)
++        px,py = pts[good,0].astype(int).T
++        flow[py,px,:2] = delta[good]
++        flow[py,px,2] = 1
++        flow = cv.GaussianBlur(flow, (0,0), 9)
++        dx,dy,mass = cv.split(flow)
++        u,v = x+dx/(mass+1e-8),y+dy/(mass+1e-8)
++        aligned = cv.remap(old,u,v,cv.INTER_LINEAR,borderMode=cv.BORDER_REPLICATE)
++        diff = cv.blur(cv.absdiff(base,aligned),(7,7))
++        weight = np.clip(1-diff.astype(np.float32)/32,0,1)*(mass>.0005)
++        if np.count_nonzero((weight>.2)&(base<160)) < 22:
++            continue
++        views.append((old,u,v,weight))
++    if not views:
++        return base, False
++    views.append((base,x,y,np.ones_like(x)))
++    anchor = big.copy()
++    for _ in range(3):
++        correction = np.zeros_like(big)
++        weights = np.zeros_like(big)
++        for old,u,v,weight in views:
++            # Approximate inverse of the small, slowly varying displacement.
++            expected = cv.remap(cv.GaussianBlur(big,(5,5),.45), (2*x-u)*2+.5, (2*y-v)*2+.5, cv.INTER_CUBIC,borderMode=cv.BORDER_REPLICATE)
++            residual = np.clip(old-expected,-48,48)
++            def lift(a):
++                return cv.resize(a,(2*w,2*h),interpolation=cv.INTER_LINEAR)*2-.5
++            correction += cv.remap(residual,lift(u),lift(v),cv.INTER_CUBIC)*cv.resize(weight,(2*w,2*h))
++            weights += cv.resize(weight,(2*w,2*h))
++        big += .65*correction/(1+weights)+.2*(anchor-big)
++        # Keep each observed pixel's average fixed, while allowing different
++        # intensities in its four subpixels. Prevent contrast drift.
++        gap = base - cv.resize(big,(w,h),interpolation=cv.INTER_AREA)
++        big += cv.resize(gap,(2*w,2*h),interpolation=cv.INTER_NEAREST)
++    return np.clip(big,0,255).astype(np.uint8), True
++
++
++def neural(images, result):
++    opts = rt.SessionOptions()
++    opts.intra_op_num_threads = 2
++    opts.inter_op_num_threads = 1
++    net = rt.InferenceSession(str(Path.home()/".local/share/ananta-ocr/latin.onnx"), opts, providers=["CPUExecutionProvider"])
++    alphabet = [""] + net.get_modelmeta().custom_metadata_map["character"].splitlines() + [" "]
++    jobs = []
++    for key,pair in result.items():
++        im, scale = images[key]
++        for row in pair[0] or pair[1]:
++            for x,y,r,b,score,text in row:
++                if b-y<7 or r-x<5 or score>94 or r-x>10*(b-y):
++                    continue
++                patch=im[max(0,y*scale-3):b*scale+3,max(0,x*scale-3):r*scale+3]
++                width=min(448,max(10,round(48*patch.shape[1]/patch.shape[0])))
++                jobs.append((score,width,key,[x,y,r,b],patch))
++    jobs=sorted(sorted(jobs,key=lambda a:a[0])[:192],key=lambda a:a[1])
++    extra={}
++    for offset in range(0,len(jobs),8):
++        batch=jobs[offset:offset+8]
++        width=max(64,(batch[-1][1]+31)//32*32)
++        inputs=np.zeros((len(batch),3,48,width),np.float32)
++        for i,(_,n,_,_,patch) in enumerate(batch):
++            inputs[i,:,:,:n]=cv.resize(patch,(n,48)).astype(np.float32)/127.5-1
++        output=net.run(None,{net.get_inputs()[0].name:inputs})[0]
++        for (_,_,key,box,_),probs in zip(batch,output):
++            ids=probs.argmax(axis=1)
++            keep=(ids!=0)&(ids!=np.r_[-1,ids[:-1]])
++            if not keep.any():
++                continue
++            text="".join(alphabet[i] for i in ids[keep]).strip()
++            conf=round(float(probs.max(axis=1)[keep].mean())*100)
++            if 0<len(text)<=96 and not any(c.isspace() for c in text) and conf>=65:
++                extra.setdefault(key,[]).append([box+[min(100,conf),text]])
++    return extra
++
++
++def check(payload):
++    start=time.monotonic()
++    if set(payload)!={"overview","crops"} or not isinstance(payload["crops"],list) or not 1<=len(payload["crops"])<=40:
++        raise ValueError()
++    if len(json.dumps(payload))>12_100_000:
++        raise ValueError()
++    plain=[]
++    for a in payload["crops"]:
++        if not isinstance(a,dict) or set(a)-{"id","png","prior"} or not isinstance(a.get("prior",[]),list) or len(a.get("prior",[]))>2:
++            raise ValueError()
++        plain.append({k:v for k,v in a.items() if k!="prior"})
++    regions=decode({"crops":plain})
++    cells=form_cells(plane(payload["overview"],(1260,1782)))
++    images={}
++    used=pixels=0
++    for a in payload["crops"]:
++        key=a["id"]
++        im=regions[key]
++        pixels+=im.width*im.height*len(a.get("prior",[]))
++        if pixels>5000000:
++            raise ValueError()
++        out,sr=reconstruct(np.array(im),[plane(v,im.size) for v in a.get("prior",[])])
++        images[key]=(out,2 if sr else 1)
++        if sr:
++            used+=1
++            regions[key]=Image.fromarray(cv.resize(out,im.size,interpolation=cv.INTER_AREA))
++    answer=read_regions(regions,start)
++    extra=neural(images,answer["results"])
++    answer.update(extra=extra,cells=cells,sr=used,pp=sum(map(len,extra.values())),ms=round((time.monotonic()-start)*1000))
++    return answer
++
++
++if __name__=="__main__":
++    print(json.dumps(check(json.load(sys.stdin))))
+diff --git a/meet_bridge/test_scan_detail.py b/meet_bridge/test_scan_detail.py
+new file mode 100644
+index 0000000..fd8f0f2
+--- /dev/null
++++ b/meet_bridge/test_scan_detail.py
+@@ -0,0 +1,54 @@
++"""Private, generated fixtures. Run with the isolated OCR interpreter."""
++import unittest
++import cv2 as cv
++import numpy as np
++from scan_detail import form_cells, reconstruct, check
++from test_scan_hybrid import png
++
++
++class Detail(unittest.TestCase):
++    def test_cells(self):
++        im=np.full((1782,1260),255,np.uint8)
++        cv.rectangle(im,(100,140),(800,440),15,2)
++        cv.line(im,(300,140),(300,440),10,2)
++        cv.line(im,(100,260),(800,260),10,2)
++        cv.rectangle(im,(210,790),(370,850),0,2)
++        cv.putText(im,"Name und Geburtsdatum",(120,1030),0,1.3,25,2)
++        cv.line(im,(100,1070),(800,1070),15,2)
++        cells=form_cells(im)
++        self.assertEqual(len(cells),5)
++        for expected in [[50,70,150,130],[150,70,400,130],[50,130,150,220],[150,130,400,220],[105,395,185,425]]:
++            self.assertTrue(any(max(abs(a-b) for a,b in zip(c,expected))<=2 for c in cells))
++
++    def test_flat_and_wrong(self):
++        white=np.full((90,420),255,np.uint8)
++        base=white.copy()
++        cv.putText(base,"Geburt 21.04.",(8,50),0,1.4,0,2)
++        for a,b in [(base,white),(white,base),(base,np.roll(base,100,axis=1))]:
++            out,used=reconstruct(a,[b])
++            self.assertFalse(used)
++            np.testing.assert_array_equal(out,a)
++
++    def test_subpixel(self):
++        truth=np.full((150,800),255,np.uint8)
++        cv.putText(truth,"Rechnung 1389",(28,105),0,2.7,30,4,cv.LINE_AA)
++        def frame(x,y):
++            return cv.resize(cv.warpAffine(truth,np.float32([[1,0,x],[0,1,y]]),(800,150),borderValue=255),(400,75),interpolation=cv.INTER_AREA)
++        base=frame(0,0)
++        out,used=reconstruct(base,[frame(1,1),frame(-1,1)])
++        self.assertTrue(used)
++        self.assertEqual(out.shape,truth.shape)
++        start=cv.resize(base,(800,150),interpolation=cv.INTER_CUBIC)
++        self.assertGreater(cv.PSNR(out,truth),cv.PSNR(start,truth))
++
++    def test_extra_model(self):
++        img=png(word="Ananta 12345")
++        result=check(dict(crops=[dict(id=1,png=img)],overview=png(1260,1782)))
++        self.assertGreater(result["pp"],0)
++        self.assertIn("Ananta",[word[-1] for line in result["extra"][1] for word in line])
++
++    def test_validation(self):
++        source=png()
++        for prior in [[source]*3,[png(width=200)],["invalid"]]:
++            with self.assertRaises(ValueError):
++                check(dict(overview=png(1260,1782),crops=[dict(id=1,png=source,prior=prior)]))
