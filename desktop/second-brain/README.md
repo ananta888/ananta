@@ -304,3 +304,11 @@ Die Nahsuche im Modus „Übersicht & Details“ läuft lokal. Zuerst das ganze 
 Wenn die Position offen bleibt, kurz ruhig halten und dann etwas zurückgehen, bis ein Zeilenanfang oder eine markante Ecke sichtbar wird. Wiederholte Zeilen, leere Flächen oder einzelne Ziffern reichen oft nicht aus. Während der Suche bleibt das Bild erhalten. Ein neuer Nahbereich muss in einem weiteren Bild bestätigt werden. Erst danach greifen die lokalen Qualitätsprüfungen für den Einbau.
 
 Mit ANANTA_CLOSE_TEST=1 prüft test/atlas-fixed.mjs nach einem Video-Durchlauf zwölf direkte Sprünge in die rekonstruierte Seite bei vier Vergrößerungen. Die ausgegebene Abweichung der Mitte ist in Millimetern angegeben. Ein fehlender Treffer bleibt null. Der Test misst die Wiedererkennung bereits bekannter Bildteile und ersetzt weder einen Kameratest noch eine Messung der OCR-Qualität.
+
+### A4 ab v47 · Zwischenbilder beim Nähergehen
+
+Der Scanner merkt sich während der Annäherung eine verkleinerte Graustufenansicht und die letzte Kamerabewegung. Bei starker Vergrößerung prüft er die vorhergesagte Position mit verteilten Merkmalen des vorherigen Kamerabilds und mit der aufgebauten A4-Seite. Nach einer längeren Bildpause oder beim Wechsel zum zweiten Durchgang beginnt die Orientierung neu.
+
+Ein orangefarbener Kamerarahmen mit „Position geschätzt“ bedeutet, dass die Bewegung noch nachvollziehbar ist, aber die Bestätigung auf der Seite fehlt. In dieser Phase bleibt der Bildeinbau angehalten. Kurz ruhig halten oder etwas zurückgehen, bis ein markanter Zeilenbeginn oder eine Feldecke sichtbar wird. Die blaue Markierung zeigt die bestätigte Lage. Die einzelnen Kacheln werden weiterhin auf Übereinstimmung und Schärfe geprüft.
+
+Der Firefox-Test in test/atlas-motion.test.js prüft eine Annäherung mit seitlicher Verschiebung. Nur die beiden Anfangspositionen sind bekannt. Anschließend muss der Tracker zwölf Kamerabilder zuordnen und bei Verdeckung oder veralteter Position aussetzen.
