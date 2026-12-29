@@ -334,3 +334,11 @@ ANANTA_TRAVEL_TEST=1 im lokalen Firefox-Test test/atlas-fixed.mjs liefert pro Vi
 Zuerst das Blatt einmal mit Rand zeigen. Für die folgenden Nahaufnahmen reichen überlappende Ausschnitte mit erkennbaren Druckmerkmalen. Der Scanner prüft bei schnellen Bewegungen zusätzliche Größenwechsel in beide Richtungen. Er vergleicht den Vorschlag aus dem letzten Kamerabild mit dem Seitenbild. Bei wiederholten gleichartigen Zeilen hilft es, einen Spaltenwechsel oder den Zeilenanfang mit ins Bild zu nehmen.
 
 Die Layoutanalyse prüft angrenzende Zeilen zusammen, sucht auch nach schwachen Außenrahmen und folgt schrägen Kanten an unvollständig erfassten Tabellen. Durchgehende Trennlinien und wiederholte Textgrundlinien liefern unterschiedliche Hinweise. Die Zahl der Rechtecke ist deshalb kein Qualitätsmaß. Der lokale Test in test/atlas-motion.test.js prüft auch Ausschnitte ohne sichtbaren Papierrand, schnelle Zoomwechsel, unterbrochene Tabellen und freie Spaltenzwischenräume.
+
+### Ab v51 · A4 als Einstieg und Rückkehr in Meet
+
+„Übersicht & Details“ ist beim Live-Scan vorausgewählt. „Durchziehen“ bleibt nur für Regressionstests im Code. Bei aufgeschobener OCR lädt der lokale Worker seine Sprachdaten bereits nach der ersten erkannten Übersicht. Das startet keine Bildübertragung. Die lokale Nachprüfung in der Bridge beginnt weiterhin erst mit dem Senden.
+
+Meet speichert im Browser für jedes bestätigte Konto den zuletzt betretenen Raum, den Modus und die Einstellung zur Rückkehr. Beim nächsten Aufruf oder nach erneuter Anmeldung prüft der Server die Zugangsrechte wie bei einem manuellen Beitritt. Kamera, Mikrofon und Bildschirm starten nicht automatisch. Ein ausdrücklich gewählter anderer Raum, eine Einladung und direkte Links zu anderen Bereichen haben Vorrang. „Raum verlassen“ pausiert die automatische Rückkehr bis zum nächsten erfolgreichen Beitritt. Wer sich abmeldet, behält die Raumauswahl für sein Konto. Bei gesperrtem Browserspeicher entfällt die automatische Rückkehr.
+
+Der Firefox-Test „Meet resumes“ in test/replay-scanner.test.js verwendet ANANTA_ROOM_REPLAY mit dem Pfad zur gebauten Browser-App und zwei lokale Testkonten mit gleichem Anzeigenamen.
