@@ -2,7 +2,7 @@
 
 Im Bereich **Second Brain** öffnet **Dokumentenerkennung** den Scanner für den eigenen privaten Raum. Bei mehreren Räumen wählt man zuerst unter **Konfiguration** den Raum. Die Auswahl der zugeordneten Schlange und die zweite Bildlesung gelten pro Browser, Konto und Raum für neue Direktimporte. Die Kamera startet erst auf Knopfdruck. Beim Wechsel zur Konfiguration pausiert sie.
 
-Aus **Ablage** überträgt der Direktimport die Bilder an das gekoppelte Framework. Erst nach gültigem Importbeleg entfernt der Browser den lokalen Direktimport aus der Warteschlange. **Dokumente** zeigt das Ergebnis mit Kategorie und Quelle. Die Volltextsuche steht sofort zur Verfügung. Die gesonderte Freigabe für LightRAG bleibt erhalten.
+Aus **Ablage** überträgt der Direktimport die Bilder an das gekoppelte Framework. Erst nach gültigem Importbeleg entfernt der Browser den lokalen Direktimport aus der Warteschlange. **Dokumente** zeigt das Ergebnis mit Kategorie und Quelle. Die Volltextsuche steht sofort zur Verfügung. Für LightRAG gilt die unten beschriebene Einstellung des Tresors.
 
 ## Installation und Tests
 
@@ -377,3 +377,13 @@ Die lokale CPU liest bis zu 192 unsichere Wortpositionen zusätzlich mit dem Mod
 3. In meet_bridge die oben genannten Tests und `~/.local/share/ananta-ocr/env/bin/python -m unittest test_scan_detail` ausführen. Anschließend den lokalen Bridge-Dienst neu starten.
 
 Der v52-Paarvergleich erfasst nun auch die Anzahl der fusionierten Blöcke, der erkannten und ergänzten Felder sowie der PP-OCR-Vorschläge. Für die Auswertung die Treffer gegen eine unabhängige Textreferenz vergleichen. Die Vorschlagsanzahl allein sagt nichts über die Lesegenauigkeit aus.
+
+### Automatische lokale LightRAG-Indexierung
+
+In einem dafür aktivierten Brieftresor stellt der Import den erkannten Text in die lokale Warteschlange. Der Importbeleg bestätigt die Speicherung und den Volltextindex. Die semantische Verarbeitung läuft anschließend im Hintergrund. Auch mehrere direkt nacheinander importierte Scans werden einzeln verarbeitet. Unter „Dokumente“ stehen die Zustände queued (wartet), indexing (in Arbeit), indexed (bereit) oder failed (fehlgeschlagen). Eine bewusst entfernte Freigabe bleibt bei der nächsten Suche nach fehlenden Scans erhalten.
+
+Im privaten Desktop-Chat von Ananta ermöglichen „Volltext · FTS5“ und „Semantisch · LightRAG“ zusammen die sofortige Recherche und später zusätzlich die semantische Suche. „Was steht auf meinem letzten Scan?“ beschränkt die Suche auf den zuletzt importierten Scan. Bei ähnlichen Schreiben kann man den Dateinamen der Detailkarte in der Frage angeben. Ananta zitiert den gespeicherten OCR-Text. Datumsangaben und Beträge bitte im Original prüfen.
+
+Für die Installation im separaten Letters-Projekt ab 39a6d35 die Datei auto-lightrag.patch anwenden, im übergeordneten Pilot-Ordner zusätzlich lightrag-bridge-timeout.patch. Der Adapter übernimmt für diesen Dienst die Zeitgrenze für den lokalen Modellaufruf. Die Tests im Letters-Ordner mit `python3 -m unittest test_auto_lightrag` starten. Einmalig je freigegebenem Tresor die leere Datei `auto-lightrag` direkt neben letters.sqlite3 anlegen. Beim Standardpfad genügt `touch ~/.local/state/second-brain-letters/auto-lightrag`. Danach den lokalen Tresor neu starten. Die Automatik nimmt auch bereits gespeicherte Bilder, PDF- und mehrseitige Scanpakete auf, für die noch kein Indexstatus existiert. Nach einem Neustart verwendet sie vorhandene Auftragskennungen weiter. Das Entfernen der Datei und ein Neustart beenden die Automatik. Die bisherigen Indexdaten bleiben lokal erhalten.
+
+Die CPU-Dienste laufen im isolierten Netzwerk-Namensraum. Es werden weder Belege noch Modellschlüssel im Repository abgelegt.

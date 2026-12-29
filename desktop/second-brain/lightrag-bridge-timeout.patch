@@ -1,0 +1,15 @@
+--- a/bridge.py
++++ b/bridge.py
+@@ -1,10 +1,11 @@
++import os
+ import json
+ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+ import urllib.request
+ OPENER=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+ def submit(url,data):
+     r=urllib.request.Request(url,json.dumps(data).encode(),{'Content-Type':'application/json'})
+-    with OPENER.open(r,timeout=100) as f: return json.load(f)
++    with OPENER.open(r,timeout=int(os.getenv("SB_MODEL_TIMEOUT","100"))) as f: return json.load(f)
+ class Handler(BaseHTTPRequestHandler):
+     def send(self,value):
+         body=json.dumps(value).encode()

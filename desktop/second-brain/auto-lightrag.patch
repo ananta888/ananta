@@ -1,0 +1,336 @@
+diff --git a/app.py b/app.py
+index cb43a89..45636a4 100644
+--- a/app.py
++++ b/app.py
+@@ -304,6 +304,7 @@ def store_payload(obj,package,scan=None):
+                     c.execute("INSERT INTO chunks(doc_id,part,body) VALUES(?,?,?)",(id,part,body));part+=1
+     finally:
+         if temp.exists():temp.unlink()
++    SEM.queue_scan(id,mime)
+     # Receipt generated only after durable DB transaction and original committed.
+     return {"id":id,"duplicate":False,"meta":meta,"receipt":durable_receipt(package,count)}
+
+@@ -476,12 +477,44 @@ def original_page(id,page):
+         return send_file(io.BytesIO(raw),mimetype=mime,as_attachment=False)
+     except (OSError,ValueError,zipfile.BadZipFile):return ("Not found",404)
+
++def scan_focus(question):
++    # Latest is determined by the vault's commit order, not embedding scores
++    # or an untrusted camera clock. Keep explicit scan names scoped to this vault.
++    match=re.search(r"\bDetailkarte-[0-9]{10,18}\.(?:jpg|jpeg|png|webp|zip|pdf)\b",question,re.I)
++    latest=re.search(r"\b(?:letzt|neuest|neust|gerade importiert)(?:e|er|es|em|en)\s+(?:Handy[- ]?)?Scan\b",question,re.I)
++    if not match and not latest:return None
++    with db() as c:
++        sql="SELECT id,filename,meta FROM docs WHERE (mime LIKE 'image/%' OR mime IN ('application/zip','application/pdf'))"
++        if match and (not latest or match.start()<latest.start()):
++            row=c.execute(sql+" AND filename=? COLLATE NOCASE ORDER BY created DESC,rowid DESC LIMIT 1",(match[0],)).fetchone()
++        else:
++            row=c.execute(sql+" ORDER BY created DESC,rowid DESC LIMIT 1").fetchone()
++        return dict(row) if row else {}
++
++def scan_sources(question):
++    focus=scan_focus(question)
++    if focus=={}:return [],[],"Scan im Tresor nicht gefunden"
++    lexical=search(question)
++    semantic,note=SEM.query(question)
++    if focus:
++        key=focus["id"]
++        semantic=[s for s in semantic if s["id"]==key]
++        # Include the opening lines even when the question contains no OCR terms.
++        # Full-text evidence stays explicitly tagged, including during indexing.
++        with db() as c:
++            parts=c.execute("SELECT part,body FROM chunks WHERE doc_id=? ORDER BY part LIMIT 12",(key,)).fetchall()
++        hits=[s for s in lexical if s["id"]==key]
++        rank={s["part"]:i for i,s in enumerate(hits)}
++        ordered=sorted(parts,key=lambda r:(r["part"]!=0,rank.get(r["part"],len(rank)),r["part"]))
++        lexical=[dict(id=key,part=r["part"],quote=r["body"],source=focus["filename"],
++                      category=json.loads(focus["meta"])["category"]) for r in ordered]
++    return lexical,semantic,note
++
+ @app.post("/api/search")
+ def query():
+     j=request.get_json()
+     if not isinstance(j.get("query"),str) or len(j["query"])>500:return jsonify(error="Frage zu lang."),400
+-    lexical=search(j["query"])
+-    semantic,note=SEM.query(j["query"])
++    lexical,semantic,note=scan_sources(j["query"])
+     keys={(v["id"],v.get("page")) for v in semantic}
+     for v in lexical:
+         m=re.match(r"\[Seite (\d+)\]",v["quote"])
+@@ -570,5 +603,6 @@ if __name__=="__main__":
+         print("Wiederhergestellte Dokumente:",restore_to(json.loads(Path(args.restore[0]).read_text()),getpass.getpass("Passphrase: "),args.restore[1]))
+     else:
+         db().close()
++        SEM.start_auto()
+         # Loopback only. Access logs omit data paths and never contain request bodies.
+         app.run(host="127.0.0.1",port=PORT,debug=False,threaded=False,use_reloader=False)
+diff --git a/semantic-server.sh b/semantic-server.sh
+index 3391b23..8708a30 100755
+--- a/semantic-server.sh
++++ b/semantic-server.sh
+@@ -15,7 +15,8 @@ export WHITELIST_PATHS=/health
+ export LLM_BINDING=ollama LLM_BINDING_HOST=http://127.0.0.1:19624 LLM_MODEL=qwen-local
+ export EMBEDDING_BINDING=ollama EMBEDDING_BINDING_HOST=http://127.0.0.1:19624 EMBEDDING_MODEL=bge-m3 EMBEDDING_DIM=1024
+ export RERANK_BINDING=null VLM_PROCESS_ENABLE=false COSINE_THRESHOLD=0.1 MAX_ASYNC=1 MAX_PARALLEL_INSERT=1 MAX_GLEANING=0
+-export LLM_TIMEOUT=80
++export LLM_TIMEOUT=540
++export SB_MODEL_TIMEOUT=510
+ export ENABLE_LLM_CACHE=false ENABLE_LLM_CACHE_FOR_EXTRACT=false
+ export DOCKWEAVE_SECOND_BRAIN_ENABLED=1 DOCKWEAVE_SECOND_BRAIN_COLLECTIONS=second_brain=127.0.0.1:19621 DOCKWEAVE_SECOND_BRAIN_API_KEY_SECOND_BRAIN="$LIGHTRAG_API_KEY"
+ export WORKING_DIR="$PWD/index" INPUT_DIR="$PWD/inputs"
+@@ -30,8 +31,8 @@ runner="$HOME/Projekte/Runner/Muse-Glimmer-OpenCode/glimmer-vision-decision/buil
+ chat="$(cat "$SB_SEMANTIC_SOURCE/../chat-model.path")"
+ embed="$HOME/KI-Modelle/Basismodelle/LLM/Jens-RAG/bge-m3-Q8_0.gguf"
+ sha256sum --status -c "$SB_SEMANTIC_SOURCE/../model-sha256.txt"
+-nice -n 10 "$runner" --host 127.0.0.1 --port 19622 -m "$chat" -ngl 0 -t 2 -tb 2 -c 8192 -np 1 >logs/chat.log 2>&1 & pids+=("$!")
+-nice -n 10 "$runner" --host 127.0.0.1 --port 19623 -m "$embed" -ngl 0 -t 2 -tb 2 -c 4096 -np 1 --embedding --pooling cls >logs/embedding.log 2>&1 & pids+=("$!")
++nice -n 4 "$runner" --host 127.0.0.1 --port 19622 -m "$chat" -ngl 0 -t 4 -tb 4 -c 8192 -np 1 >logs/chat.log 2>&1 & pids+=("$!")
++nice -n 4 "$runner" --host 127.0.0.1 --port 19623 -m "$embed" -ngl 0 -t 4 -tb 4 -c 4096 -b 2048 -ub 2048 -np 1 --embedding --pooling cls >logs/embedding.log 2>&1 & pids+=("$!")
+ python3 "$SB_SEMANTIC_SOURCE/../bridge.py" >logs/bridge.log 2>&1 & pids+=("$!")
+ for port in 19622 19623; do
+   ready=0
+diff --git a/semantic.py b/semantic.py
+index ff69942..3b14571 100644
+--- a/semantic.py
++++ b/semantic.py
+@@ -9,8 +9,12 @@ class Semantic:
+         self.root.mkdir(mode=0o700,exist_ok=True)
+         self.session="sb-light-"+hashlib.sha256(str(vault).encode()).hexdigest()[:12]
+         self.lock=threading.Lock()
++        self.wake=threading.Event()
++        self.auto=(vault/"auto-lightrag").is_file()
+         with self.state() as c:
+-            c.execute("UPDATE docs SET state='interrupted' WHERE state IN ('queued','indexing','removing')")
++            c.execute("UPDATE docs SET state='remove_failed' WHERE state='removing'")
++            c.execute("UPDATE docs SET state=? WHERE state IN ('queued','indexing')",
++                      ("queued" if self.auto else "interrupted",))
+     def state(self):
+         c=sqlite3.connect(self.root/"state.sqlite3",timeout=10)
+         c.row_factory=sqlite3.Row
+@@ -50,6 +54,7 @@ class Semantic:
+     def stop(self):
+         if not self.lock.acquire(False):raise RuntimeError("Semantischer Auftrag läuft.")
+         try:
++            self.paused=True
+             subprocess.run(["tmux","kill-session","-t","="+self.session],capture_output=True)
+         finally:self.lock.release()
+     def call(self,path,data=None,method="GET",timeout=10):
+@@ -80,6 +85,69 @@ with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeo
+             pages=[(i+1,p.strip()) for i,p in enumerate(text.rstrip("\f").split("\f"))]
+         else:pages=[(1 if count==1 else 0,text.strip())]
+         return r["filename"],[(n,p) for n,p in pages if p]
++    def queue_scan(self,id,mime):
++        if not self.auto or not (mime.startswith("image/") or mime in ("application/zip","application/pdf")):
++            return
++        # A committed original is also the recovery log for a crash between
++        # the two SQLite transactions. Never overwrite an explicit removal.
++        try:
++            with self.state() as c:
++                inserted=c.execute("INSERT OR IGNORE INTO docs VALUES(?, 'queued', NULL, '[]', NULL)",(id,)).rowcount
++            if inserted:self.wake.set()
++        except sqlite3.Error:
++            # The durable import must still get its receipt. Reconcile from
++            # the vault when the next sweep runs.
++            self.wake.set()
++
++    def recover_scans(self):
++        with self.db() as c:
++            rows=c.execute("SELECT id,mime FROM docs ORDER BY created").fetchall()
++        known=self.list()
++        for row in rows:
++            if row["id"] not in known:self.queue_scan(row["id"],row["mime"])
++
++    def start_auto(self):
++        if not self.auto:return
++        threading.Thread(target=self.auto_loop,name="local-scan-index",daemon=True).start()
++
++    def auto_loop(self):
++        sweep=0
++        while True:
++            try:
++                self.wake.clear()
++                if time.monotonic()>=sweep:
++                    self.recover_scans()
++                    sweep=time.monotonic()+60
++                if self.run_next():continue
++                if not self.ready() and any(r["state"]=="indexed" for r in self.list().values()) and not getattr(self,"paused",False):
++                    self.start_only()
++                self.wake.wait(10)
++            except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.SubprocessError):
++                self.wake.wait(3)
++
++    def run_next(self):
++        if not self.lock.acquire(timeout=1):return False
++        handed_off=False
++        try:
++            with self.state() as c:
++                row=c.execute("SELECT id FROM docs WHERE state='queued' ORDER BY rowid LIMIT 1").fetchone()
++            if not row:return False
++            id=row["id"]
++            try:
++                _,pages=self.pages(id)
++                if not pages:raise ValueError()
++                files=[{"page":n,"source":f"sb-{id}-p{n}.txt","remote":None} for n,_ in pages]
++                with self.state() as c:
++                    c.execute("UPDATE docs SET pages=? WHERE id=?",(json.dumps(files),id))
++            except (KeyError,ValueError):
++                self.change(id,"failed")
++                return True
++            handed_off=True
++            self.worker(id,pages)
++            return True
++        finally:
++            if not handed_off:self.lock.release()
++
+     def enqueue(self,id):
+         name,pages=self.pages(id)
+         if not self.lock.acquire(False):raise RuntimeError("Semantischer Auftrag läuft; später erneut versuchen.")
+@@ -109,7 +177,7 @@ with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeo
+                 track=r.get("track_id")
+                 if not isinstance(track,str) or not re.fullmatch(r"[a-zA-Z0-9_-]+",track):raise RuntimeError()
+                 self.change(id,"indexing",track)
+-            for _ in range(170):
++            for _ in range(380*max(1,len(files))):
+                 docs=self.call("/documents/track_status/"+track,timeout=7).get("documents",[])
+                 by={d.get("file_path"):d for d in docs}
+                 if all(f["source"] in by for f in files):
+@@ -126,7 +194,7 @@ with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeo
+     def start_only(self):
+         if not self.lock.acquire(False):raise RuntimeError("Semantischer Auftrag läuft.")
+         def run():
+-            try:self.ensure()
++            try:self.ensure();self.paused=False
+             except Exception:pass
+             finally:self.lock.release()
+         threading.Thread(target=run,daemon=True).start()
+diff --git a/test_auto_lightrag.py b/test_auto_lightrag.py
+new file mode 100644
+index 0000000..3ab0e59
+--- /dev/null
++++ b/test_auto_lightrag.py
+@@ -0,0 +1,125 @@
++"""Isolated test vault and synthetic scans. No calls to real OCR or indexing."""
++import json
++import unittest
++from unittest.mock import patch
++from test_letters import app, sample, two_pages
++from semantic import Semantic
++
++
++class AutoIndex(unittest.TestCase):
++    def setUp(self):
++        with app.db() as c:
++            c.execute("DELETE FROM chunks")
++            c.execute("DELETE FROM docs")
++        with app.SEM.state() as c:
++            c.execute("DELETE FROM docs")
++        (app.VAULT/"auto-lightrag").touch()
++        self.sem=app.SEM=Semantic(app.VAULT,app.HERE,app.db)
++
++    def store(self,pages):
++        package={"v":2,"kind":"direct","payload":app.b64(json.dumps({"filename":"sample.png","pages":[
++            {"mime":"image/png","data":app.b64(x)} for x in pages]}).encode())}
++        with patch.object(app,"ocr",return_value=("Testseite im Brief","Test")):
++            return app.store_direct(package)
++
++    def test_receipt_multiscan_restart(self):
++        a,b=two_pages()
++        first=self.store([a,b])
++        self.assertTrue(first["receipt"])
++        self.assertTrue(self.store([a,b])["duplicate"])
++        self.assertFalse(self.store([b])["duplicate"])
++        self.assertEqual(len(self.sem.list()),2)
++        self.assertEqual(self.sem.row(first["id"])["state"],"queued")
++        self.sem.change(first["id"],"indexing","previous")
++        new=Semantic(app.VAULT,app.HERE,app.db)
++        def api(path,*args,**kwargs):
++            if path=="/documents/texts":return {"track_id":"new"}
++            self.assertIn(path,["/documents/track_status/previous","/documents/track_status/new"])
++            key=first["id"] if path.endswith("previous") else next(k for k in new.list() if k!=first["id"])
++            return {"documents":[{"file_path":item["source"],"status":"processed","id":str(i)}
++                                 for i,item in enumerate(json.loads(new.row(key)["pages"]))]}
++        with patch.object(new,"ensure"),patch.object(new,"call",side_effect=api) as call:
++            self.assertTrue(new.run_next())
++            self.assertTrue(new.run_next())
++            self.assertFalse(new.run_next())
++            self.assertEqual(sum(r.args[0]=="/documents/texts" for r in call.call_args_list),1)
++        self.assertEqual(new.list()[first["id"]],{"state":"indexed","pages":2})
++
++    def test_removal_is_respected(self):
++        k=self.store([sample()])["id"]
++        self.sem.change(k,"removed")
++        self.sem.recover_scans()
++        self.assertFalse(self.sem.run_next())
++        self.assertEqual(self.sem.row(k)["state"],"removed")
++
++    def test_opt_in_and_backfill(self):
++        flag=app.VAULT/"auto-lightrag"
++        flag.unlink()
++        app.SEM=Semantic(app.VAULT,app.HERE,app.db)
++        k=self.store([sample()])["id"]
++        self.assertIsNone(app.SEM.row(k))
++        flag.touch()
++        new=Semantic(app.VAULT,app.HERE,app.db)
++        new.recover_scans()
++        self.assertEqual(new.row(k)["state"],"queued")
++
++    def test_failure_does_not_block_queue(self):
++        for img in two_pages():self.store([img])
++        with patch.object(self.sem,"ensure",side_effect=RuntimeError()):
++            self.assertTrue(self.sem.run_next())
++            self.assertTrue(self.sem.run_next())
++            self.assertFalse(self.sem.run_next())
++        self.assertEqual([r["state"] for r in self.sem.list().values()],["failed","failed"])
++
++    def test_latest_pending_beats_older_semantic_hit(self):
++        a,b=two_pages()
++        old=self.store([a])["id"]
++        new=self.store([b])["id"]
++        with app.db() as c:
++            c.execute("UPDATE docs SET filename='Detailkarte-1798500000000.jpg' WHERE id=?",(old,))
++        with patch.object(app.SEM,"query",return_value=([{"id":old,"retrieval":"semantic"}],"test")):
++            for question in ("Was steht im letzten Scan?", "Neuester Handy-Scan", "gerade importierter Scan"):
++                lexical,semantic,_=app.scan_sources(question)
++                self.assertEqual({s["id"] for s in lexical},{new})
++                self.assertEqual(semantic,[])
++            lexical,semantic,_=app.scan_sources("Lies Detailkarte-1798500000000.jpg")
++            self.assertEqual(semantic[0]["id"],old)
++            self.assertEqual(app.scan_sources("Lies Detailkarte-1798500000001.jpg")[:2],([],[]))
++        self.assertIsNone(app.scan_focus("Vergleiche meine letzten Scans"))
++
++    def test_import_while_busy(self):
++        import threading
++        import time
++        a,b=two_pages()
++        busy=threading.Event()
++        release=threading.Event()
++        submitted={}
++        def fake_api(path,data=None,*args,**kwargs):
++            if path=="/documents/texts":
++                track=str(len(submitted)+1)
++                submitted[track]=data["file_sources"]
++                busy.set()
++                if not release.wait(10):raise TimeoutError()
++                return {"track_id":track}
++            return {"documents":[{"file_path":name,"id":"doc","status":"processed"}
++                                 for name in submitted[path.split("/")[-1]]]}
++        self.sem.recover_scans()
++        def drain():
++            while self.sem.run_next():pass
++        with patch.object(self.sem,"ensure"),patch.object(self.sem,"call",side_effect=fake_api):
++            first=self.store([a])
++            self.assertTrue(self.sem.wake.is_set())
++            worker=threading.Thread(target=drain)
++            worker.start()
++            try:
++                self.assertTrue(busy.wait(5))
++                second=self.store([b])
++                self.assertTrue(second["receipt"])
++                self.assertEqual(self.sem.row(first["id"])["state"],"indexing")
++                self.assertEqual(self.sem.row(second["id"])["state"],"queued")
++            finally:
++                release.set()
++                worker.join(10)
++        self.assertFalse(worker.is_alive())
++        self.assertEqual(len(submitted),2)
++        self.assertTrue(all(x["state"]=="indexed" for x in self.sem.list().values()))
