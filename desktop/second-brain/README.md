@@ -296,3 +296,11 @@ Für schwache Wörter schätzt der Scanner nach der ersten Block- und Seitenlesu
 Zum lokalen Test mit zwei Aufnahmen desselben Blatts kann test/atlas-fixed.mjs zusätzlich zu ANANTA_SCAN_REPLAY die Variable ANANTA_DETAIL_REPLAY erhalten. Der Test startet den zweiten Durchgang über dieselbe Schaltfläche und spielt den zweiten Clip mit eigenen Zeitstempeln ab. srWords, srChars und srDouble zählen Wortprüfungen, rekonstruierte Zeichen und davon Zeichen mit zwei früheren Ansichten. Dieselbe Druckstelle kann in Seiten- und Block-OCR vorkommen. srConfirmed zählt Entscheidungen mit der Rekonstruktion als gewählter Lesung, keine unabhängigen Treffer.
 
 Dauerlicht wird nur für Kameras mit entsprechender Browserfreigabe angeboten, getrennt für Einzelbilder und Live-Scan. Der Fotoblitz ist nur bei ausdrücklich gemeldeter Unterstützung für manuelle Fotos auswählbar. Das Abschalten der Kamera beendet die Lichtsteuerung. Mehrfaches Antippen von „Foto aufnehmen“ erzeugt getrennte Fotos. Eine zweite Erfassung derselben virtuellen Seite erfolgt über den zweiten Durchgang im Live-Scan.
+
+### A4 ab v46
+
+Die Nahsuche im Modus „Übersicht & Details“ läuft lokal. Zuerst das ganze Blatt mit Rand zeigen. Nach einem Sprung in einen kleinen Ausschnitt sucht der Scanner Schriftmuster und Zwischenräume auf der bisher aufgebauten A4-Seite. Ein blauer Punkt im Kamerarahmen markiert die bestätigte Mitte. Die Millimeteranzeige bezieht sich auf die linke obere Blattecke. Der Faktor bezieht sich auf die erste Übersicht.
+
+Wenn die Position offen bleibt, kurz ruhig halten und dann etwas zurückgehen, bis ein Zeilenanfang oder eine markante Ecke sichtbar wird. Wiederholte Zeilen, leere Flächen oder einzelne Ziffern reichen oft nicht aus. Während der Suche bleibt das Bild erhalten. Ein neuer Nahbereich muss in einem weiteren Bild bestätigt werden. Erst danach greifen die lokalen Qualitätsprüfungen für den Einbau.
+
+Mit ANANTA_CLOSE_TEST=1 prüft test/atlas-fixed.mjs nach einem Video-Durchlauf zwölf direkte Sprünge in die rekonstruierte Seite bei vier Vergrößerungen. Die ausgegebene Abweichung der Mitte ist in Millimetern angegeben. Ein fehlender Treffer bleibt null. Der Test misst die Wiedererkennung bereits bekannter Bildteile und ersetzt weder einen Kameratest noch eine Messung der OCR-Qualität.
