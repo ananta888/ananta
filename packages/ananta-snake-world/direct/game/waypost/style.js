@@ -1,7 +1,4 @@
 export const waypostCSS = `
-#world-panel.expedition .actions .approach-grip{min-height:48px;color:#332113;background:#ffdc8c;border:2px solid #fff2bd;touch-action:manipulation}
-#world-panel.expedition .approach-grip[hidden],
-#world-panel.expedition .approach-grip:not([hidden]) ~ .use:disabled{display:none}
 #world-panel.expedition:not([data-study]) .projection .tie{display:none}
 #world-panel.expedition:not([data-study]) .projection .teaser{
   inset:auto auto 62px 50%;transform:translateX(-50%)!important;

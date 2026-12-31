@@ -59,7 +59,7 @@ export function attachWorld(socket, createPanel = gamePanel) {
       socket.send(
         JSON.stringify({
           type: "valley-control",
-          version: 4,
+          version: 5,
           generation: epoch,
           seq: ++seq,
           op,
@@ -125,7 +125,7 @@ export function attachWorld(socket, createPanel = gamePanel) {
   }
   function frame(m) {
     if (
-      m.valleyVersion !== 4 ||
+      m.valleyVersion !== 5 ||
       !host ||
       !active() ||
       m.epoch !== epoch ||
@@ -162,13 +162,13 @@ export function attachWorld(socket, createPanel = gamePanel) {
       return;
     }
     if (m?.version !== 1) return;
-    if (m.type === "welcome" && m.valleyVersion !== 4) return close();
+    if (m.type === "welcome" && m.valleyVersion !== 5) return close();
     if (m.type === "valley-state") {
       event.stopImmediatePropagation();
       frame(m);
       return;
     }
-    if (m.type === "welcome" && m.valleyVersion === 4 && m.authenticated && !m.machine && m.mode === "room")
+    if (m.type === "welcome" && m.valleyVersion === 5 && m.authenticated && !m.machine && m.mode === "room")
       welcome = m.peerId;
     if (!welcome || m.type !== "topology-state") return;
     if (

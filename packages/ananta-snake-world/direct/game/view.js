@@ -35,6 +35,7 @@ import { guide, scaleRelief } from "./characters.js";
 import { landscape, mesh } from "./scenery.js";
 import { names, terrain, stations, clamp, walls, tasks } from "./valley.js";
 
+import { insideRock } from "./crag/surfaces.js";
 import { markFace, gearPose } from "./crag/model.js";
 import { ranger } from "./traverse/ranger.js";
 import { shore, follow } from "./traverse/shore.js";
@@ -45,6 +46,10 @@ function limitCamera(target, position) {
     const f = i / 16,
       x = target.x + v.x * f,
       z = target.z + v.z * f;
+    if (insideRock(x, target.y + v.y * f, z, 0.12)) {
+      position.copy(target).addScaledVector(v, (i - 1) / 16);
+      return;
+    }
     if (walls.some(([a, b, c, d]) => x > a - 0.42 && x < c + 0.42 && z > b - 0.5 && z < d + 0.5)) {
       position.copy(target).addScaledVector(v, (i - 1) / 16);
       return;
@@ -192,7 +197,7 @@ export function buildScene(cast) {
       });
     framing(camera, target, p, view);
     frameHarbor(camera, target, p, view);
-    follow(camera, target, p, view);
+    follow(camera, target, decodeMotion(state.motions, p), view);
     chase(camera, target, p, view, flight);
     clearJetty(scene, camera.position, target, p, view);
     camera.lookAt(target);

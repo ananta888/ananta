@@ -3,7 +3,8 @@ import { observer as studyObserver } from "./strata/player.js";
 import { attachDisplay } from "./lookout/display.js";
 import { attachLab } from "./waypost-host/panel.js";
 import { mountPick } from "./crag/controls.js";
-import { mountGrip } from "./waypost/grip.js";
+import { mountVideo } from "./crag/video.js";
+import { manualInput } from "./waypost/grip.js";
 import { interpolateWildlife } from "./stride/wildlife.js";
 import { flightControls } from "./eagle/controls.js";
 import { blendBird } from "./eagle/route.js";
@@ -154,7 +155,7 @@ export function gamePanel(host, send, fallback) {
   root.className = "expedition";
   root.setAttribute("aria-label", "Wasserfalltal");
   root.innerHTML = `
-    <canvas tabindex="0" aria-label="Wasserfalltal. WASD zum Gehen, ziehen zum Umsehen, Leertaste für Sprung, Schub und Klettern und E zum Interagieren."></canvas>
+    <canvas tabindex="0" aria-label="Wasserfalltal. WASD zum Gehen, ziehen zum Umsehen, K für Spitzhacke, Leertaste für Sprung, Schub oder Einhaken, am Fels mit WASD klettern und E zum Interagieren."></canvas>
     <div class="trail"><div class="zone"></div><h2></h2><div class="progress"></div></div>
     <div class="options"><button class="camera">Ich-Sicht</button><button class="quality">Details +</button><button class="exit">Schließen</button></div>
     <div class="guide"><span class="needle" aria-hidden="true">➤</span><span class="distance"></span></div>
@@ -200,8 +201,8 @@ export function gamePanel(host, send, fallback) {
   const sheet = document.createElement("style");
   sheet.textContent = readingCSS;
   root.append(sheet);
-  const grip = mountGrip(root, canvas, view, input, abort.signal);
-  movementPump(canvas, el(".stick"), pilot.wrap(grip.input), pilot.move, abort.signal);
+  mountVideo(host, canvas, abort.signal);
+  movementPump(canvas, el(".stick"), pilot.wrap(manualInput(input, view)), pilot.move, abort.signal);
   canvas.addEventListener("webglcontextlost", fallback, { once: true, signal: abort.signal });
   el(".exit").onclick = () => fallback(true);
   el(".jump").onclick = () => {
@@ -314,7 +315,7 @@ export function gamePanel(host, send, fallback) {
       trail(current, root, set, view);
       pilot.update(current);
       study.update(studyObserver(current));
-      grip.update(current);
+      view.holdAvailable = root.dataset.grip === "true" || ["climb", "crest"].includes(root.dataset.gait);
       tools.update(current);
     },
     dispose() {

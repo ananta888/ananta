@@ -1,3 +1,4 @@
+import { ridges } from "../crag/stone.js";
 import * as T from "three";
 import { route as r, clamp } from "./route.js";
 import { batches, surface } from "../art/surfaces.js";
@@ -150,6 +151,7 @@ export function shore(scene) {
     put("Tritt", columns, slate, 0xb08c5f, x, y - 0.057, r.front + 0.043, 0.232, 0.121, 0.156, 0, 0, -0.04);
     put("Griff", chunk, light, 0xffcc68, x, y + 0.008, r.front + 0.1, 0.182, 0.033, 0.08);
   }
+  ridges(scene, grain, put, block, rock, brass);
   const lod = batch.finish(),
     falls = cascadePass(scene);
   let mountains, small;
@@ -170,6 +172,15 @@ export function shore(scene) {
 }
 export function follow(camera, target, p, view) {
   if (view.first || view.lakeFocus || view.panorama) return;
+  if (p.mode === "climb" || p.mode === "crest") {
+    camera.position.set(
+      p.x - Math.sin(p.yaw) * 3.48,
+      p.y + 2.35 - view.pitch * 2,
+      p.z + Math.cos(p.yaw) * 3.48,
+    );
+    target.set(p.x, p.y + 1.15, p.z);
+    return;
+  }
   const swim = clamp(-p.y / 0.8, 0, 1);
   const near = clamp((4 - Math.hypot(p.x - r.x, p.z - r.front)) / 2.6, 0, 1);
   const w = Math.max(swim, near);

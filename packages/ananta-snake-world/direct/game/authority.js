@@ -56,7 +56,7 @@ export function worldAuthority(ports) {
       p.socket,
       {
         type: "valley-state",
-        valleyVersion: 4,
+        valleyVersion: 5,
         epoch: r.epoch,
         self: player.id,
         canUse: withinReach(r.game, player),
@@ -107,7 +107,7 @@ export function worldAuthority(ports) {
     const r = rooms.get(p.roomId);
     if (
       !authorized(p, r) ||
-      m.version !== 4 ||
+      m.version !== 5 ||
       m.generation !== r.epoch ||
       !Number.isSafeInteger(m.seq) ||
       m.seq < 1

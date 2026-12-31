@@ -1,3 +1,4 @@
+import { faceAt, gap } from "../crag/surfaces.js";
 import * as T from "three";
 import { route as r, clamp } from "./route.js";
 const up = new T.Vector3(0, 1, 0),
@@ -104,12 +105,14 @@ export function ranger(scene, id) {
   function pose(p, view, t) {
     root.position.set(p.x, p.y, p.z);
     root.rotation.y = -p.yaw;
-    const distance = last ? Math.hypot(p.x - last.x, p.z - last.z) : 0;
+    const distance = last ? Math.hypot(p.x - last.x, p.z - last.z, p.mode === "climb" ? p.y - last.y : 0) : 0;
     last = p;
     effort = distance > 0.001 ? 1 : effort * 0.75;
     const swimming = clamp((-p.y - 0.43) / 0.54, 0, 1);
     const climbing = p.mode === "climb" || p.mode === "crest";
-    const reach = climbing ? clamp((r.top + 0.1 - p.y) / 0.68, 0, 1) : 0;
+    const face = climbing ? faceAt(p, true) : null;
+    const reach = face ? clamp((face.top + 0.1 - p.y) / 0.68, 0, 1) : 0;
+    const distanceToRock = face ? gap(face, p) : 0;
     const stroke = (p.phase * tau) / 256,
       step = stroke;
     const sway = swimming * Math.sin(stroke) * 0.12;
@@ -160,8 +163,17 @@ export function ranger(scene, id) {
             )
           : v(side * 0.15, -0.14 + 0.14 * side * Math.cos(stroke * 2), 0.85);
         b.lerp(wet.add(hip), swimming);
-        const [h, lift] = contact(p.y, side, arm);
-        b.lerp(v(0.255 * side, h + (arm ? 0.042 : 0.078), r.front - p.z + 0.111 + lift * 0.19), reach);
+        const [anchor, lift] = contact(p.y, side, arm);
+        const h =
+          anchor + (face ? Math.min(0.06, effort * 0.058) * Math.sin(4 * step + side * (arm ? 1 : -1)) : 0);
+        b.lerp(
+          v(
+            0.255 * side,
+            h + (arm ? 0.042 : 0.078),
+            -distanceToRock - (face?.slope ?? 0) * h + 0.1 + lift * 0.19,
+          ),
+          reach,
+        );
         if (arm && side === 1) axe(p, local, b, reach, lift);
         const joint = a.clone().lerp(b, 0.5);
         joint.z += (arm ? 0.1 : -0.11) * (1 - swimming) + reach * (arm ? 0.063 : -0.015);

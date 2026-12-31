@@ -81,7 +81,7 @@ export function pickaxe(root) {
     carry.copy(local(0.365, 0.065, -0.145));
     if (reach > 0) {
       // The tip meets the gold hold. Withdraw it during the transfer only.
-      carry.set(0.255, hand.y - point[1] - 0.034, route.front - p.z + 0.108 - point[2] + lift * 0.122);
+      carry.set(0.255, hand.y - point[1] - 0.034, hand.z - point[2] - lift * 0.068);
       carry.lerp(local(0.365, 0.065, -0.145), 1 - reach);
     }
     axe.position.lerpVectors(socket, carry, u);

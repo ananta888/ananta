@@ -52,9 +52,11 @@ export function use(game, p, expected) {
 }
 export function steer(game, p, dx, dz, yaw, jump) {
   const scale = 1 / Math.max(1, Math.hypot(dx, dz));
+  if (!dx && !dz) p.neutral = false;
   p.dx = dx * scale;
   p.dz = dz * scale;
-  p.yaw = yaw;
+  p.controlYaw = yaw;
+  if (!p.climbing) p.yaw = yaw;
   p.until = game.tick + 7;
   if (jump && (!p.flight || p.climbing || p.mode === "swim")) p.jump = true;
 }

@@ -8,10 +8,16 @@ export function trail(state, root, set, view) {
   root.dataset.gait = mode;
   root.dataset.grip = String(canGrip);
   root.dataset.height = String(p.y);
-  const action = canGrip ? "Klettern" : mode === "climb" ? "Loslassen" : mode === "swim" ? "Schub" : "Sprung";
+  const action = canGrip
+    ? "Klettern"
+    : ["climb", "crest"].includes(mode)
+      ? "Loslassen"
+      : mode === "swim"
+        ? "Schub"
+        : "Sprung";
   set(".jump", action);
-  root.querySelector(".jump").disabled = mode === "crest";
-  set(".keys", "WASD · Bewegen     Leertaste · " + action + "     E · Aktion");
+  root.querySelector(".jump").disabled = false;
+  set(".keys", "K · Klettern     WASD · Bewegen     Leertaste · " + action + "     E · Aktion");
   if (mode === "swim" || mode === "wade") {
     root.dataset.zone = "Wasserfallsee";
     set(".zone", "Wasserfallsee  ·  " + state.players.length + " im Tal");

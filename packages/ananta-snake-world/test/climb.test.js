@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { room, flight } from "./room.js";
-import { gripGuide } from "../direct/game/waypost/grip.js";
+import { room, flight, stick } from "./room.js";
+
 import { validEquipment } from "../direct/game/crag/pick.js";
 import { route } from "../direct/game/traverse/route.js";
 
@@ -77,15 +77,7 @@ for (const [x, z] of [
 ]) {
   test("Normaler Anlauf " + x + "/" + z + " · ohne Werkzeug abgewiesen, mit Griff über die Kante", () => {
     const r = wall(bridge(), 0, x, z);
-    const g = gripGuide({ read: () => null }, { yaw: 0.5, study: { active: false } });
-    g.update(r.self(), 32, 1, true);
-    g.toggle();
-    for (let n = 0; n < 42 && g.active; n++) {
-      g.update(r.self(), 32, 1, true);
-      const packet = g.read();
-      if (packet) r.send("move", packet);
-      r.step();
-    }
+    r.walk(route.x, -23.78, 18);
     r.step(5);
     assert.ok(r.self().canGrip);
     const floor = r.self().y;
@@ -102,10 +94,12 @@ for (const [x, z] of [
     assert.equal(gear(r)[1], 12);
     assert.equal(gear(r, 1)[1], 0);
     jump(r);
+    r.step(6);
+    assert.equal(r.self().y, floor);
     const modes = new Set();
     let last = r.self();
     for (let n = 0; n < 45; n++) {
-      r.step();
+      stick(r, 0, n < 32 ? -1 : 0);
       const p = r.self();
       modes.add(p.mode);
       if (p.mode === "climb") {
@@ -126,16 +120,15 @@ test("Abstieg unter Last, keine zweite Hand am selben Fels, Freigabe am Boden", 
   const r = wall(bridge());
   equip(r);
   jump(r);
-  r.step(13);
+  r.step(2);
+  stick(r, 0, -1, 13);
   assert.equal(r.self().mode, "climb");
   assert.ok(r.self().y > 2.5);
-  r.send("pick", { out: false });
-  jump(r);
-  r.step();
+  stick(r, 0, 1);
   assert.equal(gear(r)[3], 1);
   for (let n = 0; n < 18; n++) {
     const before = r.self();
-    r.step();
+    stick(r, 0, 1);
     assert.ok(before.y - r.self().y < 0.29 && r.self().y <= before.y + 0.02);
   }
   assert.equal(r.self().mode, "walk");
@@ -148,7 +141,9 @@ test("Erster Spieler blockiert die Kante, bis er wirklich weggeht", () => {
   const r = wall(bridge());
   equip(r);
   jump(r);
-  r.step(44);
+  r.step(2);
+  stick(r, 0, -1, 32);
+  stick(r, 0, 0, 10);
   wall(r, 1);
   equip(r, 1);
   assert.equal(r.self(1).canGrip, false);
@@ -159,8 +154,8 @@ test("Erster Spieler blockiert die Kante, bis er wirklich weggeht", () => {
   r.walk(4.5, -25, 16);
   assert.equal(r.self(1).canGrip, true);
 });
-test("Kein Halt neben der Markierung, keine wall jump Kette", () => {
-  const r = wall(bridge(), 0, 6.65, -23.78);
+test("Kein Halt außerhalb der tragfähigen Kante, keine wall jump Kette", () => {
+  const r = wall(bridge(), 0, 7.35, -23.78);
   equip(r);
   assert.equal(r.self().canGrip, false);
   for (let n = 0; n < 24; n++) {
@@ -173,7 +168,14 @@ test("Kein Halt neben der Markierung, keine wall jump Kette", () => {
 test("Kein Fremdzugriff, Versions- oder Epochentrick, Replay oder bleibende Ausrüstung", () => {
   const r = room();
   r.step(5);
-  for (const payload of [{ id: 1 }, { out: 1 }, { generation: 2 }, { version: 3 }, { seq: 1 }]) {
+  for (const payload of [
+    { id: 1 },
+    { out: 1 },
+    { generation: 2 },
+    { version: 3 },
+    { version: 4 },
+    { seq: 1 },
+  ]) {
     r.send("pick", { out: true, ...payload });
     r.step(2);
     assert.deepEqual(gear(r), [0, 0, 0, 0, 0]);

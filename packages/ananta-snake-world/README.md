@@ -5,6 +5,22 @@ Spitzhacke, Sprung und Adlerflug ab. Die beiden Einstiegspunkte im Chat und
 im Raumkopf benutzen denselben zugelassenen Raumsocket. Der Meet-Host
 behält Anmeldung, Berechtigungen, Medien und Chat. Das Paket startet keinen Dienst.
 
+## Manuell klettern und Video umschalten
+
+Im Spiel **Klettern** antippen oder **K** drücken. Am nächsten geeigneten Fels
+zeigt die Richtungshilfe den Weg. Schon vom Start aus sind Schieferhang und
+Granitgrat südlich des Stegs auf vier Seiten begehbar. Auch der Quellfels
+behält seine Griffe. Am Fels mit **Einhaken** oder **Leertaste** Kontakt aufnehmen.
+Der Stick oder **W/S** bewegt auf und ab, **A/D** seitwärts. Ohne Eingabe
+bleibt der Spieler hängen. Bis über die Kante vorwärts steuern. Zum Abstieg
+am Rand wieder einhaken und rückwärts steuern. **Loslassen** oder Verstauen
+löst den Griff und kann einen Sturz auslösen. Dekorationsfelsen ohne tragende
+Kollisionsfläche bieten keinen Halt.
+
+Im Wasserfall-Dialog blendet **Video −** nur das Bild aus. **Video +** holt es
+zurück. Die Einstellung liegt im jeweiligen Browser. Bei gesperrtem Speicher
+bleibt sie bis zum Schließen der Ansicht erhalten.
+
 ## Offline bauen und prüfen
 
 Unter Linux wurden Node 24.11.1, ein gefüllter npm-Cache für das Lockfile,
@@ -41,7 +57,16 @@ die Bewegung und die geometrische Auswahl beider Tafeltasten bei 320, 390 und
 1440 CSS-Pixeln. Browser-, Geräte-, Signalisierungs- und E2EE-Abnahme sind
 separate Prüfschritte.
 
-## Optionale Reproduktion des historischen Paketvergleichs
+## Versionsgrenze
+
+`npm run review` vergleicht beide gebauten Dateien nochmals mit der frischen
+Kompilierung. Der frühere 3→4-Vergleich in `scripts/release.js` gehört nur
+zum Stand `56556bda82f68c4bca6015477503bf632e5a83aa`. Die folgenden Angaben
+gelten ausschließlich dort. Vor der Integration von Version 5 müssen Server,
+Berechtigungsprüfung und Browser gemeinsam gegen den aktuellen Host geprüft
+werden. Nur die beiden JS-Dateien auszutauschen genügt nicht.
+
+## Optionale Reproduktion des historischen Paketvergleichs (Version 4)
 
 `ASW_AUTH_MODULES` enthält genau den damaligen statischen Auth-Zuwachs mit
 29 JS-Modulen, einem Stylesheet und dem Einstieg. `ASW_REVIEW_INPUTS` enthält
@@ -71,7 +96,7 @@ Socket darf der Host die Funktion nur einmal und vor dem Welcome aufrufen.
 Er meldet Topologiewechsel und Raumende über `topology` und reicht eingehende
 Daten an `receive` vor dem normalen Nachrichtenparser weiter. Nur bei
 Rückgabe von `true` ist die Nachricht verarbeitet. Authentifizierte menschliche
-Raumteilnehmer erhalten `valleyVersion` 4. Bei Versionsabweichung bleibt die
+Raumteilnehmer erhalten `valleyVersion` 5. Bei Versionsabweichung bleibt die
 Spielansicht geschlossen. Video und Sprache müssen weiter funktionieren.
 
 Der bestehende statische Assetbestand einschließlich Effekseer und Figuren

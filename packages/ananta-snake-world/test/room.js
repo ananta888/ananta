@@ -54,7 +54,7 @@ export function room() {
     const g = guests[i];
     host.receive(
       g,
-      JSON.stringify({ type: "valley-control", version: 4, generation: 1, op, seq: ++g.seq, ...fields }),
+      JSON.stringify({ type: "valley-control", version: 5, generation: 1, op, seq: ++g.seq, ...fields }),
     );
   };
   const self = (i = 0) => {
@@ -65,11 +65,14 @@ export function room() {
     );
   };
   function step(count = 1) {
+    ticks(2 * count);
+  }
+  // Input and physics run at 20 Hz. Both peers receive one snapshot per two ticks.
+  function ticks(count) {
     while (count-- > 0) {
-      for (let j = 0; j < 2; j++) {
-        now += 50;
-        advance?.();
-      }
+      now += 50;
+      advance?.();
+      if (now % 100 !== 0) continue;
       const [first, other] = guests.map((g) => g.socket.frame);
       if (first.tick === other.tick && first.players.length === 2) {
         assert.notEqual(first.self, other.self);
@@ -126,6 +129,7 @@ export function room() {
     send,
     walk,
     step,
+    ticks,
     wait,
     self,
     renew,
@@ -133,6 +137,14 @@ export function room() {
       return bytes;
     },
   };
+}
+export function stick(r, x, z, steps = 1, yaw = 0, id = 0) {
+  for (let n = 0; n < steps; n++) {
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw);
+    r.send("move", { x: c * x - s * z, z: s * x + c * z, yaw, jump: false }, id);
+    r.step();
+  }
 }
 export function reach(r = room()) {
   r.step(9);
@@ -145,8 +157,11 @@ export function reach(r = room()) {
   assert.ok(r.self().canGrip);
   r.send("pick", { out: true });
   r.step(7);
-  r.walk(route.x, -23.85, 20, true);
-  r.step(21);
+  r.send("move", { x: 0, z: 0, yaw: 0, jump: true });
+  r.step(3);
+  assert.equal(r.self().mode, "climb");
+  stick(r, 0, -1, 32);
+  stick(r, 0, 0, 6);
   assert.equal(r.self().y, route.top);
   return r;
 }

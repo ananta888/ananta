@@ -1,3 +1,4 @@
+import { rocks } from "./crag/surfaces.js";
 import { advancePick, resetPick } from "./crag/pick.js";
 import { currentDrive, classifyCreek } from "./watershed/wading.js";
 import { home } from "./eagle/route.js";
@@ -36,6 +37,7 @@ function boundaries(world) {
   const put = (d) => world.createCollider(d);
   put(ground());
   addShelf(put, C);
+  for (const rock of rocks) put(C.convexHull(Float32Array.from(rock.corners.flat())));
   const coast = [];
   for (const [x, z, u, w] of [
     ...walls,
@@ -115,7 +117,7 @@ export function dynamics(game) {
   function sample(p) {
     const { body, collider } = actors.get(p.id),
       pos = body.translation();
-    const old = { x: p.x, z: p.z, mode: p.mode };
+    const old = { x: p.x, y: p.y, z: p.z, mode: p.mode };
     p.x = pos.x;
     p.y = pos.y - 0.84;
     p.z = pos.z;

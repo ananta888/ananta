@@ -14,6 +14,6 @@
     "nav": "node scripts/noise.js && node direct/game/nav/build.js",
     "build": "node scripts/build.js",
     "test": "node --test --test-isolation=none test/*.test.js",
-    "review": "node scripts/release.js"
+    "review": "node scripts/review.js"
   }
 }
