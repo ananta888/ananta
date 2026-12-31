@@ -1,0 +1,19 @@
+{
+  "name": "@ananta/snake-world",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "three": "0.186.1",
+    "@dimforge/rapier3d-compat": "0.21.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  },
+  "scripts": {
+    "nav": "node scripts/noise.js && node direct/game/nav/build.js",
+    "build": "node scripts/build.js",
+    "test": "node --test --test-isolation=none test/*.test.js",
+    "review": "node scripts/release.js"
+  }
+}

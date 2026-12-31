@@ -1,0 +1,5 @@
+node_modules/
+dist/
+direct/game/nav/paths.json
+direct/game/vendor/FastNoiseLite.js
+.local/
