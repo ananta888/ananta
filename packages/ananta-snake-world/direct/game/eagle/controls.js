@@ -112,7 +112,7 @@ export function flightControls(root, canvas, view, send, focus, signal) {
       }
       const mounted = mine && mode === "seated";
       const flies = mine && ["flap", "glide"].includes(mode);
-      const ready = state.lift === 32 && canBoard(p, b);
+      const ready = canBoard(p, b);
       action = ready ? "mount" : mounted ? "launch" : flies ? "land" : "";
       ride.hidden = !action;
       exit.hidden = !mounted;

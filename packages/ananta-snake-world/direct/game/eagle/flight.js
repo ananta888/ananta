@@ -47,7 +47,7 @@ export function releaseSeat(game, p) {
 export function command(game, p, m, exact, keys) {
   const b = bird(game);
   if (m.op === "ride" && exact(m, [...keys, "action"])) {
-    if (m.action === "mount" && game.lift === 32 && canBoard(p, b) && vacantExceptRider(game, p)) {
+    if (m.action === "mount" && canBoard(p, b) && vacantExceptRider(game, p)) {
       b.owner = p;
       p.jump = false;
       p.until = 0;
@@ -181,7 +181,7 @@ export function sampleSeat(game, p) {
   p.canGrip = false;
   p.mode = "walk";
   if (b.mode === "mount") {
-    if (Math.hypot(p.x - home.x, p.y - home.y - seatOffset, p.z - home.z) < 0.03) change(b, "seated");
+    if (Math.hypot(p.x - home.x, p.y - home.y - seatOffset, p.z - home.z) < 0.008) change(b, "seated");
     else if (b.elapsed > 32) releaseSeat(game, p);
     return;
   }

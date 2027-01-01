@@ -110,9 +110,9 @@ const pickStyle = `
 }
 #world-panel.expedition > :is(.pickaxe,.climb-hint)[hidden]{display:none}
 #world-panel.expedition:has(.climb-hint:not([hidden])) .guide{visibility:hidden}
+.jungle-stage.valley-on #world-panel.expedition > .pickaxe{bottom:218px}
 @media(max-width:960px),(pointer:coarse){
  #world-panel.expedition > .climb-hint{bottom:202px;width:max-content;max-width:88%;font-size:13px}
- .jungle-stage.valley-on #world-panel.expedition > .pickaxe{bottom:218px}
  .jungle-stage.valley-on #world-panel.expedition > .climb-hint{bottom:274px}
 }
 `;
