@@ -79,7 +79,9 @@ export function manualDrive(game, p, body, action) {
       detach(game, p, body, f, 0);
       return true;
     }
-    vertical = 0;
+    // Once the centre clears the lip, lower the feet while the player
+    // pulls forward. Limit descent to the remaining gap in this 50 ms tick.
+    vertical = d <= 0 ? -clamp((p.y - f.top) / 0.05, 0, 0.9 * up) : 0;
     normal = -1.85 * up;
   } else if (up < 0 && p.y >= f.top - 0.015 && d < offset - 0.045) {
     vertical = clamp((f.top + 0.06 - p.y) * 8, 0, 0.65);

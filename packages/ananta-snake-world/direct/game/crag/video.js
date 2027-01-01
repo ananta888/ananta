@@ -16,13 +16,26 @@ export function mountVideo(host, canvas, signal, storage = () => window.localSto
   } catch {
     /* Per-opening preference only. */
   }
+  // The dialog may replace the player. Bind only our own presentation state
+  // to the current node, leaving the stream and Angular's inline styles alone.
+  const mark = "data-valley-video";
+  let player;
+  function paint() {
+    const next = host.querySelector("#jungle-video");
+    if (player !== next) player?.removeAttribute(mark);
+    player = next;
+    player?.setAttribute(mark, hidden ? "hidden" : "shown");
+  }
   function apply() {
     host.classList.toggle("valley-video-hidden", hidden);
+    paint();
     button.setAttribute("aria-pressed", String(hidden));
     button.setAttribute("aria-label", hidden ? "Schlangenvideo einblenden" : "Schlangenvideo ausblenden");
     button.textContent = hidden ? "Video +" : "Video −";
   }
   apply();
+  const observer = new host.ownerDocument.defaultView.MutationObserver(paint);
+  observer.observe(host, { childList: true });
   button.addEventListener(
     "click",
     () => {
@@ -40,6 +53,8 @@ export function mountVideo(host, canvas, signal, storage = () => window.localSto
   signal.addEventListener(
     "abort",
     () => {
+      observer.disconnect();
+      player?.removeAttribute(mark);
       control.remove();
       host.classList.remove("valley-video-hidden");
     },
@@ -47,7 +62,12 @@ export function mountVideo(host, canvas, signal, storage = () => window.localSto
   );
 }
 export const videoStyle = `
-.jungle-stage.valley-on.valley-video-hidden #jungle-video{visibility:hidden!important}
+.jungle-stage.valley-on.valley-video-hidden #jungle-video,
+.jungle-stage.valley-on #jungle-video[data-valley-video="hidden"]{visibility:hidden!important}
+.jungle-stage.valley-on #jungle-video[data-valley-video="shown"]{visibility:visible!important}
+@media (prefers-reduced-motion: reduce){
+ .jungle-stage.valley-on #jungle-video[data-valley-video]{transition-property:none!important}
+}
 .jungle-stage.valley-on > .valley-video-switch{
   position:absolute; z-index:5; right:14px; top:86px;
 }

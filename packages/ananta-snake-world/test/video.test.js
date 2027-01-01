@@ -5,9 +5,39 @@ function open(storage, dialog = true) {
   const children = [],
     classes = new Set(),
     scope = new AbortController();
+  let notify;
+  const player = () => {
+    const attributes = new Map();
+    return {
+      get status() {
+        return attributes.get("data-valley-video");
+      },
+      setAttribute: (k, v) => attributes.set(k, v),
+      removeAttribute: (k) => attributes.delete(k),
+    };
+  };
+  let video = player();
   const host = {
+    querySelector(selector) {
+      assert.equal(selector, "#jungle-video");
+      return video;
+    },
     matches: (key) => dialog && key === ".jungle-stage",
     ownerDocument: {
+      defaultView: {
+        MutationObserver: class {
+          constructor(fn) {
+            notify = fn;
+          }
+          observe(target, options) {
+            assert.equal(target, host);
+            assert.deepEqual(options, { childList: true });
+          }
+          disconnect() {
+            notify = null;
+          }
+        },
+      },
       createElement() {
         const node = new EventTarget();
         return Object.assign(node, {
@@ -33,7 +63,19 @@ function open(storage, dialog = true) {
     },
   };
   mountVideo(host, { focus() {} }, scope.signal, storage);
-  return { scope, children, button: children[0]?.button, hidden: () => classes.has("valley-video-hidden") };
+  function replace() {
+    video = player();
+    notify?.();
+    return video;
+  }
+  return {
+    video,
+    replace,
+    scope,
+    children,
+    button: children[0]?.button,
+    hidden: () => classes.has("valley-video-hidden"),
+  };
 }
 test("Nur lokaler Sichtstatus bleibt, Zurück und Schließen geben die Bühne frei", () => {
   const data = new Map(),
@@ -63,4 +105,19 @@ test("Gesperrter Speicher blockiert weder Umschalten noch Entfernen", () => {
   assert.ok(host.hidden());
   host.scope.abort();
   assert.ok(!host.hidden());
+});
+
+test("Anzeige wechselt synchron am Player und endet mit dem lokalen Dialog", () => {
+  const view = open(() => ({ getItem: () => "1", setItem() {} }));
+  assert.equal(view.video.status, "hidden");
+  view.button.dispatchEvent(new Event("click"));
+  assert.equal(view.video.status, "shown");
+  const second = view.replace();
+  assert.equal(view.video.status, undefined);
+  assert.equal(second.status, "shown");
+  view.button.dispatchEvent(new Event("click"));
+  assert.equal(second.status, "hidden");
+  view.scope.abort();
+  assert.equal(second.status, undefined);
+  assert.equal(view.replace().status, undefined);
 });

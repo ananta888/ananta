@@ -192,3 +192,49 @@ test("Echte Adlerreise nach dem Werkzeugaufstieg mit Abstieg am Horst", () => {
   assert.equal(r.bird().mode, "perch");
   assert.equal(gear(r)[1], 0);
 });
+
+for (const phase of [0, 1]) {
+  test("Quellfels · Touch-Stick 27/34 · erster Kontakt, Sendetakt " + phase, () => {
+    const r = wall(bridge(), 1);
+    r.step(5);
+    equip(r, 1);
+    jump(r, 1);
+    r.step(9);
+    assert.equal(r.self(1).mode, "climb");
+    r.ticks(phase);
+    const top = Math.round(route.top * 100);
+    const start = r.witness.length;
+    stick(r, 0, -27 / 34, 42, 0.5, 1);
+    stick(r, 0, 0, 7, 0.5, 1);
+    const contacts = [];
+    for (const frame of r.witness.slice(start)) {
+      const i = frame.players.findIndex(([id]) => id === frame.self);
+      const [, x, y, z] = frame.players[i];
+      if (frame.motions[i][1] !== 6) continue;
+      assert.ok(Math.abs(x / 100 - route.x) <= route.halfWidth);
+      assert.ok(z / 100 >= route.back && z / 100 <= route.front);
+      contacts.push(y);
+    }
+    assert.ok(contacts.length >= 3);
+    assert.ok(contacts.every((cm) => cm >= top && cm <= top + 5), JSON.stringify(contacts));
+    assert.equal(contacts.at(-1), top);
+    assert.equal(r.self(1).mode, "walk");
+    assert.equal(r.self(1).y, route.top);
+  });
+}
+
+test("Ohne Vorwärtsdruck kein Absetzen oder Nachziehen auf der Kante", () => {
+  const r = wall(bridge());
+  equip(r);
+  jump(r);
+  r.step(6);
+  for (let n = 0; n < 42 && r.self().z >= route.front; n++) stick(r, 0, -27 / 34);
+  const a = r.self();
+  assert.ok(a.mode === "crest" && a.z < route.front && a.y > route.top);
+  stick(r, 0, 0, 10);
+  const b = r.self();
+  assert.deepEqual([b.mode, b.x, b.y, b.z], [a.mode, a.x, a.y, a.z]);
+  stick(r, 0, -27 / 34, 20);
+  assert.equal(r.self().mode, "walk");
+  assert.equal(r.self().y, route.top);
+});
